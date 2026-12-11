@@ -6,6 +6,18 @@ set -euo pipefail
 cd "$(dirname "$0")"
 umask 077
 
+# Healthchecks.io: success ping at the end, /fail on any error. A missing ping
+# (cron or server down) also alerts, after the grace time set on the website.
+if [ -f secrets/healthchecks.env ]; then
+  . secrets/healthchecks.env
+fi
+hc_ping() {
+  [ -n "${HC_BACKUP_URL:-}" ] || return 0
+  curl -fsS -m 10 --retry 3 -o /dev/null "$HC_BACKUP_URL$1" || true
+}
+trap 'rc=$?; [ "$rc" -eq 0 ] || hc_ping /fail' EXIT
+hc_ping /start
+
 KEEP_DAYS=14
 STAMP=$(date -u +%Y%m%d-%H%M)
 files=()
@@ -32,3 +44,5 @@ find backups -name '*.dump' -mtime +"$KEEP_DAYS" -delete
 if [ -f secrets/r2.env ]; then
   ./offsite.sh "${files[@]}"
 fi
+
+hc_ping ""
