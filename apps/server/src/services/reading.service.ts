@@ -1,26 +1,57 @@
 import type { MonthSchema } from '@workspace/utils';
+import { and, count, desc, eq, inArray } from 'drizzle-orm';
 
-import { supabase } from '../configs/supabase';
+import { db } from '../db';
+import { properties, readings, readingsStats } from '../db/schema';
 import { mapFormDataToDb, mapReadingToFrontend } from '../mappers/property.mappers';
 import { assertFound, notFound, serverError } from '../utils/http-errors';
 import { AUDIT_ACTIONS, insertAuditLog } from './audit.service';
 import { ensureCanAccessProperty, ensureOwner } from './property-access.service';
 import { findTariffForDate } from './tariff.service';
 
-/** UA: Список колонок заміни лічильника в таблиці readings (view їх не повертає). EN: Replacement columns in readings table (view does not return them). */
-const REPLACEMENT_COLUMNS =
-  'electricity_baseline_single,electricity_baseline_day,electricity_baseline_night,electricity_old_final_single,electricity_old_final_day,electricity_old_final_night,water_baseline,water_old_final,gas_baseline,gas_old_final' as const;
+/** UA: Колонки заміни лічильника в таблиці readings (view їх не повертає). EN: Replacement columns in readings table (view does not return them). */
+const replacementColumns = {
+  electricity_baseline_single: readings.electricity_baseline_single,
+  electricity_baseline_day: readings.electricity_baseline_day,
+  electricity_baseline_night: readings.electricity_baseline_night,
+  electricity_old_final_single: readings.electricity_old_final_single,
+  electricity_old_final_day: readings.electricity_old_final_day,
+  electricity_old_final_night: readings.electricity_old_final_night,
+  water_baseline: readings.water_baseline,
+  water_old_final: readings.water_old_final,
+  gas_baseline: readings.gas_baseline,
+  gas_old_final: readings.gas_old_final,
+};
+
+export const getReadingStats = async (readingId: string, propertyId?: string) => {
+  const [row] = await db
+    .select()
+    .from(readingsStats)
+    .where(
+      propertyId
+        ? and(eq(readingsStats.id, readingId), eq(readingsStats.property_id, propertyId))
+        : eq(readingsStats.id, readingId),
+    );
+  return row ?? null;
+};
+
+export const getPropertyElectricityType = async (propertyId: string) => {
+  const [row] = await db
+    .select({ electricity_type: properties.electricity_type })
+    .from(properties)
+    .where(eq(properties.id, propertyId));
+  return row?.electricity_type ?? null;
+};
 
 /** UA: Доповнює рядок з view полями заміни з таблиці readings. EN: Enriches view row with replacement columns from readings table. */
 export async function enrichWithReplacement<T extends Record<string, unknown>>(
   viewRow: T,
   readingId: string,
 ): Promise<T> {
-  const { data: raw } = await supabase
-    .from('readings')
-    .select(REPLACEMENT_COLUMNS)
-    .eq('id', readingId)
-    .single();
+  const [raw] = await db
+    .select(replacementColumns)
+    .from(readings)
+    .where(eq(readings.id, readingId));
   if (!raw) return viewRow;
   return { ...viewRow, ...raw } as T;
 }
@@ -31,10 +62,10 @@ export async function enrichRowsWithReplacement<T extends Record<string, unknown
 ): Promise<T[]> {
   if (!viewRows?.length) return viewRows ?? [];
   const ids = viewRows.map(r => r.id);
-  const { data: rawRows } = await supabase
-    .from('readings')
-    .select(`id,${REPLACEMENT_COLUMNS}`)
-    .in('id', ids);
+  const rawRows = await db
+    .select({ id: readings.id, ...replacementColumns })
+    .from(readings)
+    .where(inArray(readings.id, ids));
   if (!rawRows?.length) return viewRows;
   const byId = new Map(rawRows.map(r => [r.id, r]));
   return viewRows.map(row => {
@@ -56,31 +87,22 @@ const getMonths = async ({
 }) => {
   await ensureCanAccessProperty(userId, propertyId);
 
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
+  const electricityType = (await getPropertyElectricityType(propertyId)) || 'single';
 
-  const { data: property } = await supabase
-    .from('properties')
-    .select('electricity_type')
-    .eq('id', propertyId)
-    .single();
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(readings)
+    .where(eq(readings.property_id, propertyId));
 
-  const electricityType = property?.electricity_type || 'single';
+  const rows = await db
+    .select()
+    .from(readingsStats)
+    .where(eq(readingsStats.property_id, propertyId))
+    .orderBy(desc(readingsStats.date))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
 
-  const {
-    data: rows,
-    count,
-    error,
-  } = await supabase
-    .from('view_readings_stats')
-    .select('*', { count: 'exact' })
-    .eq('property_id', propertyId)
-    .order('date', { ascending: false })
-    .range(from, to);
-
-  if (error) serverError('Failed to load months', error);
-
-  const rowsWithReplacement = await enrichRowsWithReplacement(rows ?? []);
+  const rowsWithReplacement = await enrichRowsWithReplacement(rows);
   const resultData = await Promise.all(
     rowsWithReplacement.map(async r => {
       const tariff = await findTariffForDate(propertyId, r.date);
@@ -90,9 +112,9 @@ const getMonths = async ({
 
   return {
     data: resultData,
-    total: count,
+    total,
     page,
-    totalPages: Math.ceil((count || 0) / pageSize),
+    totalPages: Math.ceil(total / pageSize),
   };
 };
 
@@ -105,25 +127,10 @@ interface GetMonthParams {
 const getMonth = async ({ userId, propertyId, monthId }: GetMonthParams) => {
   await ensureCanAccessProperty(userId, propertyId);
 
-  const { data: property, error: propError } = await supabase
-    .from('properties')
-    .select('electricity_type')
-    .eq('id', propertyId)
-    .single();
+  const electricityType = await getPropertyElectricityType(propertyId);
+  if (!electricityType) notFound('Property not found');
 
-  if (propError || !property) notFound('Property not found');
-  assertFound(property, 'Property not found');
-
-  const electricityType = property.electricity_type || 'single';
-
-  const { data: reading, error: readingError } = await supabase
-    .from('view_readings_stats')
-    .select('*')
-    .eq('id', monthId)
-    .eq('property_id', propertyId)
-    .single();
-
-  if (readingError || !reading) notFound('Reading record not found');
+  const reading = await getReadingStats(monthId, propertyId);
   assertFound(reading, 'Reading record not found');
 
   const readingEnriched = await enrichWithReplacement(reading, monthId);
@@ -145,22 +152,16 @@ const createMonth = async ({
 }) => {
   await ensureOwner(userId, propertyId);
 
-  const { data: property } = await supabase
-    .from('properties')
-    .select('id, electricity_type')
-    .eq('id', propertyId)
-    .single();
-
-  if (!property) notFound('Property not found');
-  assertFound(property, 'Property not found');
+  const electricityType = await getPropertyElectricityType(propertyId);
+  if (!electricityType) notFound('Property not found');
 
   const insertPayload = mapFormDataToDb(data, propertyId);
-  const { error, data: newReading } = await supabase
-    .from('readings')
-    .insert({
+  const [newReading] = await db
+    .insert(readings)
+    .values({
       ...insertPayload,
       property_id: propertyId,
-      date: data.date,
+      date: new Date(data.date),
       water: data.meters.water ?? 0,
       gas: data.meters.gas ?? 0,
       ...(data.meters.electricity?.type === 'single'
@@ -172,17 +173,11 @@ const createMonth = async ({
             electricity_night: data.meters.electricity?.night ?? 0,
           }),
     })
-    .select()
-    .single();
+    .returning();
 
-  if (error) serverError('Failed to create month', error);
+  if (!newReading) serverError('Failed to create month');
 
-  const { data: readingWithStats } = await supabase
-    .from('view_readings_stats')
-    .select('*')
-    .eq('id', newReading.id)
-    .single();
-
+  const readingWithStats = await getReadingStats(newReading.id);
   const rowToMap = readingWithStats
     ? await enrichWithReplacement(readingWithStats, newReading.id)
     : newReading;
@@ -197,7 +192,7 @@ const createMonth = async ({
     details: { date: data.date },
     actorEmail,
   });
-  return mapReadingToFrontend(rowToMap, tariff, property.electricity_type);
+  return mapReadingToFrontend(rowToMap, tariff, electricityType);
 };
 
 const editMonth = async ({
@@ -215,36 +210,25 @@ const editMonth = async ({
 }) => {
   await ensureOwner(userId, propertyId);
 
-  const updatePayload = mapFormDataToDb(data);
+  const { date, ...updatePayload } = mapFormDataToDb(data);
 
-  const { error } = await supabase
-    .from('readings')
-    .update(updatePayload)
-    .eq('id', monthId)
-    .eq('property_id', propertyId);
-
-  if (error) {
-    serverError('Failed to update month', error);
+  if (date !== undefined || Object.keys(updatePayload).length > 0) {
+    await db
+      .update(readings)
+      .set({
+        ...updatePayload,
+        ...(date !== undefined && { date: new Date(date) }),
+      })
+      .where(and(eq(readings.id, monthId), eq(readings.property_id, propertyId)));
   }
 
-  const { data: readingWithStats } = await supabase
-    .from('view_readings_stats')
-    .select('*')
-    .eq('id', monthId)
-    .eq('property_id', propertyId)
-    .single();
-
+  const readingWithStats = await getReadingStats(monthId, propertyId);
   if (!readingWithStats) {
     serverError('Failed to load updated reading');
   }
 
   const readingEnriched = await enrichWithReplacement(readingWithStats, monthId);
-  const { data: property } = await supabase
-    .from('properties')
-    .select('electricity_type')
-    .eq('id', propertyId)
-    .single();
-
+  const electricityType = await getPropertyElectricityType(propertyId);
   const tariff = await findTariffForDate(propertyId, readingEnriched.date);
 
   await insertAuditLog({
@@ -255,7 +239,7 @@ const editMonth = async ({
     entityId: monthId,
     actorEmail,
   });
-  return mapReadingToFrontend(readingEnriched, tariff, property?.electricity_type ?? null);
+  return mapReadingToFrontend(readingEnriched, tariff, electricityType);
 };
 
 const deleteMonth = async ({
@@ -271,19 +255,12 @@ const deleteMonth = async ({
 }) => {
   await ensureOwner(userId, propertyId);
 
-  const { data, error } = await supabase
-    .from('readings')
-    .delete()
-    .eq('id', monthId)
-    .eq('property_id', propertyId)
-    .select('id')
-    .maybeSingle();
+  const [deleted] = await db
+    .delete(readings)
+    .where(and(eq(readings.id, monthId), eq(readings.property_id, propertyId)))
+    .returning({ id: readings.id });
 
-  if (error) {
-    serverError('Failed to delete month', error);
-  }
-
-  if (!data) {
+  if (!deleted) {
     notFound('Month not found or access denied');
   }
 
