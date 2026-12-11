@@ -40,6 +40,11 @@ export const auth = betterAuth({
   advanced: {
     cookiePrefix: process.env.AUTH_COOKIE_PREFIX || 'utility-hub',
     database: { generateId: 'uuid' },
+    // The API is reachable only through Nginx Proxy Manager, which sets X-Real-IP
+    // to the caller's address and overwrites any value the client sent.
+    // X-Forwarded-For is appended to instead, so a client could make it
+    // multi-valued and push every sign-in into one shared rate-limit bucket.
+    ipAddress: { ipAddressHeaders: ['x-real-ip'] },
     ...(cookieDomain && { crossSubDomainCookies: { enabled: true, domain: cookieDomain } }),
   },
 });
