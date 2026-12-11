@@ -21,11 +21,7 @@ const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(',')
   .map(origin => origin.trim())
   .filter(Boolean);
 
-app.use(
-  allowedOrigins?.length
-    ? cors({ origin: allowedOrigins })
-    : cors(),
-);
+app.use(allowedOrigins?.length ? cors({ origin: allowedOrigins }) : cors());
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });

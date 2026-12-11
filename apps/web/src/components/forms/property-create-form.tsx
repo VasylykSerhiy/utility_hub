@@ -221,14 +221,14 @@ export function PropertyCreateForm({ className, ...props }: PropertyCreateForm) 
             render={({ field }) => (
               <FormItem>
                 <FormLabel>{t(el.label)}</FormLabel>
-                  <FormControl>
-                    <NumberInput
-                      {...field}
-                      onChange={undefined}
-                      onValueChange={({ floatValue }) => field.onChange(floatValue)}
-                    />
-                  </FormControl>
-                  <FormMessage />
+                <FormControl>
+                  <NumberInput
+                    {...field}
+                    onChange={undefined}
+                    onValueChange={({ floatValue }) => field.onChange(floatValue)}
+                  />
+                </FormControl>
+                <FormMessage />
               </FormItem>
             )}
           />

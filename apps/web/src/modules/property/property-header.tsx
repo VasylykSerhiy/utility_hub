@@ -62,30 +62,30 @@ const PropertyHeader = ({
           <Button
             onClick={() =>
               openModal('alertModal', {
-              title: t('MODALS.ALERT.TITLE.REMOVE_PROPERTY'),
-              message: t('MODALS.ALERT.MESSAGE.REMOVE_PROPERTY'),
-              actions: [
-                {
-                  children: t('BUTTONS.DELETE'),
-                  variant: 'destructive',
-                  isLoading: isPending,
-                  onClick: async () => {
-                    await deleteProperty(id, {
-                      onSuccess: () => {
-                        closeModal();
-                        push(Routes.PROPERTY);
-                      },
-                    });
+                title: t('MODALS.ALERT.TITLE.REMOVE_PROPERTY'),
+                message: t('MODALS.ALERT.MESSAGE.REMOVE_PROPERTY'),
+                actions: [
+                  {
+                    children: t('BUTTONS.DELETE'),
+                    variant: 'destructive',
+                    isLoading: isPending,
+                    onClick: async () => {
+                      await deleteProperty(id, {
+                        onSuccess: () => {
+                          closeModal();
+                          push(Routes.PROPERTY);
+                        },
+                      });
+                    },
                   },
-                },
-                {
-                  children: t('BUTTONS.CANCEL'),
-                  disabled: isPending,
-                  onClick: closeModal,
-                },
-              ],
-            })
-          }
+                  {
+                    children: t('BUTTONS.CANCEL'),
+                    disabled: isPending,
+                    onClick: closeModal,
+                  },
+                ],
+              })
+            }
             variant='destructive'
           >
             {t('BUTTONS.DELETE')}

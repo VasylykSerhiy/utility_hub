@@ -33,7 +33,8 @@ export async function updateSession(request: NextRequest): Promise<NextResponse>
 
   const { pathname } = request.nextUrl;
   const isAuthRoute = pathname.startsWith('/auth');
-  const isPublicAuthRoute = pathname.startsWith('/auth/confirm') || pathname.startsWith('/auth/error');
+  const isPublicAuthRoute =
+    pathname.startsWith('/auth/confirm') || pathname.startsWith('/auth/error');
 
   if (!user && !isAuthRoute) {
     const url = request.nextUrl.clone();

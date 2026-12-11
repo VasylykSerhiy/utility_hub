@@ -63,12 +63,13 @@ export function MeterCreateForm({ property, meter }: MeterCreateFormProps) {
     },
   });
 
-  const isReplacement = form.watch('replacement') != null && form.watch('replacement') !== undefined;
+  const isReplacement =
+    form.watch('replacement') != null && form.watch('replacement') !== undefined;
 
   const onSubmit = async (data: MonthSchema) => {
     const payload: MonthSchema = {
       ...data,
-      replacement: isReplacement ? data.replacement ?? undefined : null,
+      replacement: isReplacement ? (data.replacement ?? undefined) : null,
     };
 
     try {

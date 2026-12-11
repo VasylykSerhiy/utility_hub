@@ -176,7 +176,11 @@ const PropertyMembers = ({ propertyId }: { propertyId: string }) => {
                           : 'bg-muted text-muted-foreground'
                       }`}
                     >
-                      {t(m.role === 'admin' ? 'PROPERTY.MEMBERS.ROLE_ADMIN' : 'PROPERTY.MEMBERS.ROLE_VIEWER')}
+                      {t(
+                        m.role === 'admin'
+                          ? 'PROPERTY.MEMBERS.ROLE_ADMIN'
+                          : 'PROPERTY.MEMBERS.ROLE_VIEWER',
+                      )}
                     </span>
                     <Select
                       value={m.role}

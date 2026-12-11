@@ -49,46 +49,46 @@ const ReadingTable = ({ canEdit }: { canEdit?: boolean }) => {
       !showActions
         ? []
         : [
-      {
-        children: t('BUTTONS.EDIT'),
-        variant: 'ghost',
-        onClick: () =>
-          openModal('createMeter', {
-            id: month?.propertyId,
-            meterId: month?.id,
-          }),
-      },
-      {
-        children: t('BUTTONS.DELETE'),
-        variant: 'destructive',
-        onClick: () => {
-          openModal('alertModal', {
-            title: t('MODALS.ALERT.TITLE.DELETE_METER'),
-            message: t('MODALS.ALERT.MESSAGE.DELETE_METER'),
-            actions: [
-              {
-                children: t('BUTTONS.DELETE'),
-                variant: 'destructive',
-                isLoading: isPending,
-                onClick: async () => {
-                  if (!month?.id || !month?.propertyId) return;
-                  await deleteMutateAsync({
-                    propertyId: month.propertyId,
-                    monthId: month.id,
-                  });
-                  closeModal();
-                },
+            {
+              children: t('BUTTONS.EDIT'),
+              variant: 'ghost',
+              onClick: () =>
+                openModal('createMeter', {
+                  id: month?.propertyId,
+                  meterId: month?.id,
+                }),
+            },
+            {
+              children: t('BUTTONS.DELETE'),
+              variant: 'destructive',
+              onClick: () => {
+                openModal('alertModal', {
+                  title: t('MODALS.ALERT.TITLE.DELETE_METER'),
+                  message: t('MODALS.ALERT.MESSAGE.DELETE_METER'),
+                  actions: [
+                    {
+                      children: t('BUTTONS.DELETE'),
+                      variant: 'destructive',
+                      isLoading: isPending,
+                      onClick: async () => {
+                        if (!month?.id || !month?.propertyId) return;
+                        await deleteMutateAsync({
+                          propertyId: month.propertyId,
+                          monthId: month.id,
+                        });
+                        closeModal();
+                      },
+                    },
+                    {
+                      children: t('BUTTONS.CANCEL'),
+                      variant: 'default',
+                      onClick: () => closeModal(),
+                    },
+                  ],
+                });
               },
-              {
-                children: t('BUTTONS.CANCEL'),
-                variant: 'default',
-                onClick: () => closeModal(),
-              },
-            ],
-          });
-        },
-      },
-    ],
+            },
+          ],
     [showActions, closeModal, deleteMutateAsync, isPending, openModal, t],
   );
 

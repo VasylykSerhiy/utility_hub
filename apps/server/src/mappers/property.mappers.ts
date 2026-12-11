@@ -326,10 +326,7 @@ const ELECTRICITY_KEYS: Record<
   },
 };
 
-function diffElectricity(
-  reading: ReadingDbRow,
-  kind: 'single' | 'day' | 'night',
-): number {
+function diffElectricity(reading: ReadingDbRow, kind: 'single' | 'day' | 'night'): number {
   const k = ELECTRICITY_KEYS[kind];
   const current = reading[k.current] as number | null;
   const hasReplacement = reading[k.baseline] != null || reading[k.oldFinal] != null;
@@ -346,7 +343,14 @@ function diffElectricity(
 /** UA: Обчислює diff для одного запису (з урахуванням заміни лічильника). EN: Computes diff for one reading (meter replacement aware). */
 function computeDiffForReading(reading: ReadingDbRow): DiffForTotal {
   return {
-    water: diffOne(reading, 'water', 'diff_water', 'prev_water', 'water_baseline', 'water_old_final'),
+    water: diffOne(
+      reading,
+      'water',
+      'diff_water',
+      'prev_water',
+      'water_baseline',
+      'water_old_final',
+    ),
     gas: diffOne(reading, 'gas', 'diff_gas', 'prev_gas', 'gas_baseline', 'gas_old_final'),
     electricity_single: diffElectricity(reading, 'single'),
     electricity_day: diffElectricity(reading, 'day'),
