@@ -1,34 +1,40 @@
-import { supabase } from '../configs/supabase';
+import { and, count, desc, eq, lte } from 'drizzle-orm';
+
+import { db } from '../db';
+import { tariffs } from '../db/schema';
 import { mapTariffToFrontend } from '../mappers/property.mappers';
-import { serverError } from '../utils/http-errors';
 import { ensureCanAccessProperty } from './property-access.service';
 
-export const findTariffForDate = async (propertyId: string, date: string | Date) => {
-  const { data } = await supabase
-    .from('tariffs')
-    .select('*')
-    .eq('property_id', propertyId)
-    .lte('start_date', date)
-    .order('start_date', { ascending: false })
-    .limit(1)
-    .single();
+const toDateParam = (date: string | Date) =>
+  date instanceof Date ? date.toISOString().slice(0, 10) : date.slice(0, 10);
 
-  return data;
+export const findTariffForDate = async (propertyId: string, date: string | Date) => {
+  const [row] = await db
+    .select()
+    .from(tariffs)
+    .where(and(eq(tariffs.property_id, propertyId), lte(tariffs.start_date, toDateParam(date))))
+    .orderBy(desc(tariffs.start_date))
+    .limit(1);
+
+  return row ?? null;
+};
+
+export const getLatestTariffRow = async (propertyId: string) => {
+  const [row] = await db
+    .select()
+    .from(tariffs)
+    .where(eq(tariffs.property_id, propertyId))
+    .orderBy(desc(tariffs.start_date))
+    .limit(1);
+
+  return row ?? null;
 };
 
 export const getLastTariff = async (userId: string, propertyId: string) => {
   await ensureCanAccessProperty(userId, propertyId);
 
-  const { data, error } = await supabase
-    .from('tariffs')
-    .select('*')
-    .eq('property_id', propertyId)
-    .order('start_date', { ascending: false })
-    .limit(1)
-    .single();
-
-  if (error) return null;
-  return mapTariffToFrontend(data);
+  const row = await getLatestTariffRow(propertyId);
+  return row ? mapTariffToFrontend(row) : null;
 };
 
 export const getTariffs = async ({
@@ -44,27 +50,24 @@ export const getTariffs = async ({
 }) => {
   await ensureCanAccessProperty(userId, propertyId);
 
-  const from = (page - 1) * pageSize;
-  const to = from + pageSize - 1;
+  const [{ total }] = await db
+    .select({ total: count() })
+    .from(tariffs)
+    .where(eq(tariffs.property_id, propertyId));
 
-  const {
-    data: rows,
-    count,
-    error,
-  } = await supabase
-    .from('tariffs')
-    .select('*', { count: 'exact' })
-    .eq('property_id', propertyId)
-    .order('start_date', { ascending: false })
-    .range(from, to);
-
-  if (error) serverError('Failed to load tariffs', error);
+  const rows = await db
+    .select()
+    .from(tariffs)
+    .where(eq(tariffs.property_id, propertyId))
+    .orderBy(desc(tariffs.start_date))
+    .limit(pageSize)
+    .offset((page - 1) * pageSize);
 
   return {
-    data: (rows ?? []).map(mapTariffToFrontend),
-    total: count,
+    data: rows.map(mapTariffToFrontend),
+    total,
     page,
-    totalPages: Math.ceil((count || 0) / pageSize),
+    totalPages: Math.ceil(total / pageSize),
   };
 };
 

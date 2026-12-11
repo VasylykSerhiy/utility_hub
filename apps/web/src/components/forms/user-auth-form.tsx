@@ -23,16 +23,13 @@ import { toast } from 'sonner';
 
 import GoogleButton from '@/components/forms/components/google-button';
 import { Routes } from '@/constants/router';
-import { useAuthUser } from '@/hooks/use-user';
-import { createClient } from '@/lib/supabase/client';
+import { authClient } from '@/lib/auth-client';
 
 interface UserAuthFormProps extends HTMLAttributes<HTMLFormElement> {}
 
 export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
-  const { mutateAsync } = useAuthUser();
-  const supabase = createClient();
 
   const form = useForm<UserAuthShema>({
     resolver: zodResolver(userAuthShema),
@@ -46,18 +43,8 @@ export function UserAuthForm({ className, ...props }: UserAuthFormProps) {
     setIsLoading(true);
 
     try {
-      const { data, error } = await supabase.auth.signInWithPassword({
-        email,
-        password,
-      });
-      if (error) throw error;
-      if (!data?.session.access_token) {
-        setIsLoading(false);
-        toast.error('Something went wrong, please try again.');
-        return;
-      }
-
-      await mutateAsync({ token: data?.session.access_token });
+      const { error } = await authClient.signIn.email({ email, password });
+      if (error) throw new Error(error.message ?? 'Invalid email or password');
 
       router.push(Routes.DASHBOARD);
     } catch (error: unknown) {

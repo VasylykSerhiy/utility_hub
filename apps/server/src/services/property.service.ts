@@ -1,6 +1,8 @@
 import type { CreatePropertySchema, UpdatePropertySchema } from '@workspace/utils';
+import { and, asc, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 
-import { supabase } from '../configs/supabase';
+import { db } from '../db';
+import { properties, propertyMembers, readingsStats, tariffs, users } from '../db/schema';
 import {
   createEmptyReading,
   mapPropertyToFrontend,
@@ -8,30 +10,19 @@ import {
   mapTariffToFrontend,
 } from '../mappers/property.mappers';
 import { assertFound, badRequest, conflict, notFound, serverError } from '../utils/http-errors';
+import { getPgErrorCode, PG_UNIQUE_VIOLATION } from '../utils/pg-error';
 import { AUDIT_ACTIONS, insertAuditLog } from './audit.service';
 import { ensureCanAccessProperty, ensureOwner, ensureStrictOwner } from './property-access.service';
-import { enrichRowsWithReplacement, enrichWithReplacement } from './reading.service';
-import { findTariffForDate } from './tariff.service';
+import {
+  enrichRowsWithReplacement,
+  enrichWithReplacement,
+  getPropertyElectricityType,
+} from './reading.service';
+import { findTariffForDate, getLatestTariffRow } from './tariff.service';
 
-type PropertyRow = {
-  id: string;
-  user_id: string;
-  name: string;
-  electricity_type: 'single' | 'double' | null;
-  created_at: string;
-  updated_at: string;
-};
+type PropertyRow = typeof properties.$inferSelect;
 
-type TariffRow = {
-  rate_electricity_single?: number | null;
-  rate_electricity_day?: number | null;
-  rate_electricity_night?: number | null;
-  rate_water?: number | null;
-  rate_gas?: number | null;
-  fixed_internet?: number | null;
-  fixed_maintenance?: number | null;
-  fixed_gas_delivery?: number | null;
-};
+type TariffRow = typeof tariffs.$inferSelect;
 
 const buildMergedTariffInsert = ({
   propertyId,
@@ -90,64 +81,51 @@ const updatePropertyElectricityType = async (
 ): Promise<void> => {
   if (!electricityType) return;
 
-  const { error } = await supabase
-    .from('properties')
-    .update({ electricity_type: electricityType })
-    .eq('id', propertyId);
-
-  if (error) serverError('Failed to update property', error);
+  await db
+    .update(properties)
+    .set({ electricity_type: electricityType })
+    .where(eq(properties.id, propertyId));
 };
 
 const replacePropertyTariff = async (
   propertyId: string,
   property: Pick<PropertyRow, 'electricity_type'>,
-  tariffs: UpdatePropertySchema['tariffs'],
+  tariffInput: UpdatePropertySchema['tariffs'],
   fixedCosts: UpdatePropertySchema['fixedCosts'],
 ): Promise<void> => {
-  const { data: currentTariff } = await supabase
-    .from('tariffs')
-    .select('*')
-    .eq('property_id', propertyId)
-    .order('start_date', { ascending: false })
-    .limit(1)
-    .maybeSingle();
-
-  const now = new Date().toISOString();
-
-  const { error: closeTariffError } = await supabase
-    .from('tariffs')
-    .update({ end_date: now })
-    .eq('property_id', propertyId)
-    .is('end_date', null);
-
-  if (closeTariffError) serverError('Failed to close current tariff', closeTariffError);
+  const currentTariff = await getLatestTariffRow(propertyId);
+  const today = new Date().toISOString().slice(0, 10);
 
   const resolvedElectricityType =
-    tariffs?.electricity?.type ?? property.electricity_type ?? 'single';
+    tariffInput?.electricity?.type ?? property.electricity_type ?? 'single';
 
-  const { error: insertTariffError } = await supabase.from('tariffs').insert(
-    buildMergedTariffInsert({
-      propertyId,
-      startDate: now,
-      electricityType: resolvedElectricityType,
-      tariffs,
-      fixedCosts,
-      currentTariff,
-    }),
-  );
+  await db.transaction(async tx => {
+    await tx
+      .update(tariffs)
+      .set({ end_date: today })
+      .where(and(eq(tariffs.property_id, propertyId), isNull(tariffs.end_date)));
 
-  if (insertTariffError) serverError('Failed to create tariff', insertTariffError);
+    await tx.insert(tariffs).values(
+      buildMergedTariffInsert({
+        propertyId,
+        startDate: today,
+        electricityType: resolvedElectricityType,
+        tariffs: tariffInput,
+        fixedCosts,
+        currentTariff,
+      }),
+    );
+  });
 };
 
 const fetchPropertyWithDetails = async (prop: PropertyRow) => {
   const electricityType = prop.electricity_type ?? 'single';
-  const { data: lastReading } = await supabase
-    .from('view_readings_stats')
-    .select('*')
-    .eq('property_id', prop.id)
-    .order('date', { ascending: false })
-    .limit(1)
-    .single();
+  const [lastReading] = await db
+    .select()
+    .from(readingsStats)
+    .where(eq(readingsStats.property_id, prop.id))
+    .orderBy(desc(readingsStats.date))
+    .limit(1);
 
   let historicalTariff = null;
   let lastReadingEnriched = lastReading;
@@ -156,13 +134,7 @@ const fetchPropertyWithDetails = async (prop: PropertyRow) => {
     lastReadingEnriched = await enrichWithReplacement(lastReading, lastReading.id);
   }
 
-  const { data: currentTariff } = await supabase
-    .from('tariffs')
-    .select('*')
-    .eq('property_id', prop.id)
-    .order('start_date', { ascending: false })
-    .limit(1)
-    .single();
+  const currentTariff = await getLatestTariffRow(prop.id);
 
   const mappedLastReading = lastReadingEnriched
     ? mapReadingToFrontend(lastReadingEnriched, historicalTariff, electricityType)
@@ -174,36 +146,29 @@ const fetchPropertyWithDetails = async (prop: PropertyRow) => {
 };
 
 const getProperties = async (userId: string) => {
-  const { data: owned, error: ownedError } = await supabase
-    .from('properties')
-    .select('*')
-    .eq('user_id', userId)
-    .order('created_at', { ascending: false });
+  const owned = await db
+    .select()
+    .from(properties)
+    .where(eq(properties.user_id, userId))
+    .orderBy(desc(properties.created_at));
 
-  if (ownedError) serverError('Failed to load properties', ownedError);
+  const memberRows = await db
+    .select({ property_id: propertyMembers.property_id, role: propertyMembers.role })
+    .from(propertyMembers)
+    .where(eq(propertyMembers.user_id, userId));
 
-  const { data: memberRows } = await supabase
-    .from('property_members')
-    .select('property_id, role')
-    .eq('user_id', userId);
-
-  const memberIds = (memberRows ?? []).map(r => r.property_id).filter(Boolean);
-  const uniqueMemberIds = [...new Set(memberIds)];
+  const uniqueMemberIds = [...new Set(memberRows.map(r => r.property_id))];
   const memberRoleByPropertyId = new Map<string, 'viewer' | 'admin'>(
-    (memberRows ?? []).map(r => [r.property_id, r.role === 'admin' ? 'admin' : 'viewer']),
+    memberRows.map(r => [r.property_id, r.role === 'admin' ? 'admin' : 'viewer']),
   );
 
-  let shared: PropertyRow[] = [];
-  if (uniqueMemberIds.length > 0) {
-    const { data: sharedRows } = await supabase
-      .from('properties')
-      .select('*')
-      .in('id', uniqueMemberIds);
-    shared = (sharedRows ?? []) as PropertyRow[];
-  }
+  const shared =
+    uniqueMemberIds.length > 0
+      ? await db.select().from(properties).where(inArray(properties.id, uniqueMemberIds))
+      : [];
 
   const ownedWithRole = await Promise.all(
-    (owned ?? []).map(async prop => {
+    owned.map(async prop => {
       const mapped = await fetchPropertyWithDetails(prop);
       return { ...mapped, role: 'owner' as const };
     }),
@@ -223,13 +188,8 @@ const getProperties = async (userId: string) => {
 const getProperty = async (userId: string, propertyId: string) => {
   const role = await ensureCanAccessProperty(userId, propertyId);
 
-  const { data: property, error } = await supabase
-    .from('properties')
-    .select('*')
-    .eq('id', propertyId)
-    .single();
-
-  if (error || !property) notFound('Property not found');
+  const [property] = await db.select().from(properties).where(eq(properties.id, propertyId));
+  if (!property) notFound('Property not found');
 
   const mapped = await fetchPropertyWithDetails(property);
   return { ...mapped, role };
@@ -244,44 +204,40 @@ const createProperty = async ({
   data: CreatePropertySchema;
   actorEmail?: string;
 }) => {
-  const { tariffs, fixedCosts, ...propData } = data;
+  const { tariffs: tariffInput, fixedCosts, ...propData } = data;
 
-  const { data: newProp, error: propError } = await supabase
-    .from('properties')
-    .insert({
-      user_id: userId,
-      name: propData.name,
-      electricity_type: tariffs.electricity.type,
-    })
-    .select()
-    .single();
+  const newProp = await db.transaction(async tx => {
+    const [created] = await tx
+      .insert(properties)
+      .values({
+        user_id: userId,
+        name: propData.name,
+        electricity_type: tariffInput.electricity.type,
+      })
+      .returning();
 
-  if (propError) serverError('Failed to create property', propError);
+    await tx.insert(tariffs).values({
+      property_id: created.id,
+      start_date: '1900-01-01',
+      ...(tariffInput.electricity.type === 'single' && {
+        rate_electricity_single: tariffInput.electricity.single,
+        rate_electricity_day: 0,
+        rate_electricity_night: 0,
+      }),
+      ...(tariffInput.electricity.type === 'double' && {
+        rate_electricity_single: 0,
+        rate_electricity_day: tariffInput.electricity.day,
+        rate_electricity_night: tariffInput.electricity.night,
+      }),
+      rate_water: tariffInput.water || 0,
+      rate_gas: tariffInput.gas || 0,
+      fixed_internet: fixedCosts?.internet || 0,
+      fixed_maintenance: fixedCosts?.maintenance || 0,
+      fixed_gas_delivery: fixedCosts?.gas_delivery || 0,
+    });
 
-  const { error: tariffError } = await supabase.from('tariffs').insert({
-    property_id: newProp.id,
-    start_date: new Date('1900-01-01').toISOString(),
-    ...(tariffs?.electricity.type === 'single' && {
-      rate_electricity_single: tariffs.electricity?.single,
-      rate_electricity_day: 0,
-      rate_electricity_night: 0,
-    }),
-    ...(tariffs?.electricity.type === 'double' && {
-      rate_electricity_single: 0,
-      rate_electricity_day: tariffs.electricity.day,
-      rate_electricity_night: tariffs.electricity.night,
-    }),
-    rate_water: tariffs?.water || 0,
-    rate_gas: tariffs?.gas || 0,
-    fixed_internet: fixedCosts?.internet || 0,
-    fixed_maintenance: fixedCosts?.maintenance || 0,
-    fixed_gas_delivery: fixedCosts?.gas_delivery || 0,
+    return created;
   });
-
-  if (tariffError) {
-    await supabase.from('properties').delete().eq('id', newProp.id);
-    serverError('Failed to create tariff', tariffError);
-  }
 
   await insertAuditLog({
     userId,
@@ -308,21 +264,19 @@ const updateProperty = async ({
 }) => {
   await ensureOwner(userId, propertyId);
 
-  const { data: property, error: fetchError } = await supabase
-    .from('properties')
-    .select('id, electricity_type')
-    .eq('id', propertyId)
-    .single();
+  const [property] = await db
+    .select({ id: properties.id, electricity_type: properties.electricity_type })
+    .from(properties)
+    .where(eq(properties.id, propertyId));
 
-  if (fetchError || !property) notFound('Property not found');
   assertFound(property, 'Property not found');
 
-  const { tariffs, fixedCosts } = data;
+  const { tariffs: tariffInput, fixedCosts } = data;
 
-  await updatePropertyElectricityType(propertyId, data.tariffs?.electricity?.type);
+  await updatePropertyElectricityType(propertyId, tariffInput?.electricity?.type);
 
-  if (tariffs || fixedCosts) {
-    await replacePropertyTariff(propertyId, property, tariffs, fixedCosts);
+  if (tariffInput || fixedCosts) {
+    await replacePropertyTariff(propertyId, property, tariffInput, fixedCosts);
   }
 
   await insertAuditLog({
@@ -347,18 +301,12 @@ const deleteProperty = async ({
 }) => {
   await ensureOwner(userId, propertyId);
 
-  const { data, error } = await supabase
-    .from('properties')
-    .delete()
-    .eq('id', propertyId)
-    .select('id')
-    .maybeSingle();
+  const [deleted] = await db
+    .delete(properties)
+    .where(eq(properties.id, propertyId))
+    .returning({ id: properties.id });
 
-  if (error) {
-    serverError('Failed to delete property', error);
-  }
-
-  if (!data) {
+  if (!deleted) {
     notFound('Property not found or access denied');
   }
 
@@ -379,24 +327,17 @@ const getMetrics = async ({ userId, propertyId }: { userId: string; propertyId: 
   const today = new Date();
   const oneYearAgo = new Date(today.getFullYear() - 1, today.getMonth() - 1, 1).toISOString();
 
-  const { data: property } = await supabase
-    .from('properties')
-    .select('electricity_type')
-    .eq('id', propertyId)
-    .single();
+  const electricityType = (await getPropertyElectricityType(propertyId)) || 'single';
 
-  const electricityType = property?.electricity_type || 'single';
+  const readings = await db
+    .select()
+    .from(readingsStats)
+    .where(
+      and(eq(readingsStats.property_id, propertyId), gte(readingsStats.date, new Date(oneYearAgo))),
+    )
+    .orderBy(asc(readingsStats.date));
 
-  const { data: readings, error } = await supabase
-    .from('view_readings_stats')
-    .select('*')
-    .eq('property_id', propertyId)
-    .gte('date', oneYearAgo)
-    .order('date', { ascending: true });
-
-  if (error) serverError('Failed to load metrics', error);
-
-  const readingsEnriched = await enrichRowsWithReplacement(readings ?? []);
+  const readingsEnriched = await enrichRowsWithReplacement(readings);
   return await Promise.all(
     readingsEnriched.map(async r => {
       const tariff = await findTariffForDate(propertyId, r.date);
@@ -409,15 +350,13 @@ const getMetrics = async ({ userId, propertyId }: { userId: string; propertyId: 
 const getPropertyMembers = async (userId: string, propertyId: string) => {
   await ensureStrictOwner(userId, propertyId);
 
-  const { data: rows, error } = await supabase
-    .from('property_members')
-    .select('id, property_id, user_id, role, created_at, invited_email')
-    .eq('property_id', propertyId)
-    .order('created_at', { ascending: false });
+  const rows = await db
+    .select()
+    .from(propertyMembers)
+    .where(eq(propertyMembers.property_id, propertyId))
+    .orderBy(desc(propertyMembers.created_at));
 
-  if (error) serverError('Failed to load members', error);
-
-  return (rows ?? []).map(r => ({
+  return rows.map(r => ({
     id: r.id,
     propertyId: r.property_id,
     userId: r.user_id,
@@ -427,26 +366,16 @@ const getPropertyMembers = async (userId: string, propertyId: string) => {
   }));
 };
 
-/** UA: Знайти user id за email через Auth Admin (listUsers + пошук). EN: Resolve user id by email via Auth Admin. */
+/** UA: Знайти user id за email. EN: Resolve user id by email. */
 const findUserIdByEmail = async (email: string): Promise<string> => {
   const normalized = email.trim().toLowerCase();
   if (!normalized) badRequest('Email is required');
-  let page = 1;
-  const perPage = 500;
-  while (true) {
-    const { data, error } = await supabase.auth.admin.listUsers({
-      page,
-      perPage,
-    });
-    if (error) serverError('Failed to search users', error);
-    const users = data?.users ?? [];
-    const found = users.find(u => (u.email ?? '').toLowerCase() === normalized);
-    if (found) return found.id;
-    if (users.length < perPage) break;
-    page += 1;
-  }
-  notFound('User with this email not found');
-  return '';
+  const [user] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(sql`lower(${users.email})`, normalized));
+  if (!user) notFound('User with this email not found');
+  return user.id;
 };
 
 const MEMBER_ROLES = ['viewer', 'admin'] as const;
@@ -488,9 +417,11 @@ const addPropertyMember = async ({
 
     if (hasUserId && memberUserId) {
       const resolvedUserId = memberUserId.trim();
-      const { data: authUser, error: authError } =
-        await supabase.auth.admin.getUserById(resolvedUserId);
-      if (authError || !authUser?.user) notFound('User not found');
+      const [user] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, resolvedUserId));
+      if (!user) notFound('User not found');
       return resolvedUserId;
     }
 
@@ -501,22 +432,21 @@ const addPropertyMember = async ({
 
   if (targetUserId === userId) badRequest('Cannot add yourself as member');
 
-  const { data: property } = await supabase
-    .from('properties')
-    .select('id')
-    .eq('id', propertyId)
-    .single();
+  const [property] = await db
+    .select({ id: properties.id })
+    .from(properties)
+    .where(eq(properties.id, propertyId));
   if (!property) notFound('Property not found');
 
-  const { error } = await supabase.from('property_members').insert({
-    property_id: propertyId,
-    user_id: targetUserId,
-    role,
-    ...(invitedEmail ? { invited_email: invitedEmail } : {}),
-  });
-
-  if (error) {
-    if (error.code === '23505') conflict('User is already a member');
+  try {
+    await db.insert(propertyMembers).values({
+      property_id: propertyId,
+      user_id: targetUserId,
+      role,
+      ...(invitedEmail ? { invited_email: invitedEmail } : {}),
+    });
+  } catch (error) {
+    if (getPgErrorCode(error) === PG_UNIQUE_VIOLATION) conflict('User is already a member');
     serverError('Failed to add member', error);
   }
 
@@ -549,15 +479,14 @@ const updatePropertyMemberRole = async ({
   await ensureStrictOwner(userId, propertyId);
   if (!MEMBER_ROLES.includes(role)) badRequest('Role must be viewer or admin');
 
-  const { data: updatedMember, error } = await supabase
-    .from('property_members')
-    .update({ role })
-    .eq('property_id', propertyId)
-    .eq('user_id', memberUserId)
-    .select('id')
-    .maybeSingle();
+  const [updatedMember] = await db
+    .update(propertyMembers)
+    .set({ role })
+    .where(
+      and(eq(propertyMembers.property_id, propertyId), eq(propertyMembers.user_id, memberUserId)),
+    )
+    .returning({ id: propertyMembers.id });
 
-  if (error) serverError('Failed to update member role', error);
   if (!updatedMember) notFound('Member not found');
   await insertAuditLog({
     userId,
@@ -585,15 +514,13 @@ const removePropertyMember = async ({
 }) => {
   await ensureStrictOwner(userId, propertyId);
 
-  const { data: removedMember, error } = await supabase
-    .from('property_members')
-    .delete()
-    .eq('property_id', propertyId)
-    .eq('user_id', memberUserId)
-    .select('id')
-    .maybeSingle();
+  const [removedMember] = await db
+    .delete(propertyMembers)
+    .where(
+      and(eq(propertyMembers.property_id, propertyId), eq(propertyMembers.user_id, memberUserId)),
+    )
+    .returning({ id: propertyMembers.id });
 
-  if (error) serverError('Failed to remove member', error);
   if (!removedMember) notFound('Member not found');
   await insertAuditLog({
     userId,

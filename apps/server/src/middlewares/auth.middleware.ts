@@ -1,20 +1,14 @@
+import { fromNodeHeaders } from 'better-auth/node';
 import type { NextFunction, Request, Response } from 'express';
 
-import { supabase } from '../configs/supabase';
+import { auth } from '../auth';
 
 export const requireAuth = async (req: Request, res: Response, next: NextFunction) => {
   try {
-    const token = req.headers.authorization?.split(' ')[1];
-    if (!token) return res.status(401).json({ message: 'No token provided' });
+    const session = await auth.api.getSession({ headers: fromNodeHeaders(req.headers) });
+    if (!session) return res.status(401).json({ message: 'Unauthorized' });
 
-    const {
-      data: { user },
-      error,
-    } = await supabase.auth.getUser(token);
-
-    if (error || !user) return res.status(401).json({ message: 'Invalid token' });
-
-    req.user = user;
+    req.user = session.user;
     next();
   } catch (err) {
     console.error('Auth middleware error:', err);

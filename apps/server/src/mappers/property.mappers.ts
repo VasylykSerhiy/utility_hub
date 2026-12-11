@@ -28,14 +28,14 @@ interface TariffDbRow {
   id: string;
   start_date: Date | string;
   end_date: Date | string | null;
-  rate_electricity_single: number;
-  rate_electricity_day: number;
-  rate_electricity_night: number;
-  rate_water: number;
-  rate_gas: number;
-  fixed_internet: number;
-  fixed_maintenance: number;
-  fixed_gas_delivery: number;
+  rate_electricity_single: number | null;
+  rate_electricity_day: number | null;
+  rate_electricity_night: number | null;
+  rate_water: number | null;
+  rate_gas: number | null;
+  fixed_internet: number | null;
+  fixed_maintenance: number | null;
+  fixed_gas_delivery: number | null;
 }
 
 interface ReadingDbRow {
@@ -67,7 +67,7 @@ interface ReadingDbRow {
   water_old_final?: number | null;
   gas_baseline?: number | null;
   gas_old_final?: number | null;
-  created_at: string | null;
+  created_at: Date | string | null;
 }
 
 interface PropertyDbRow {
@@ -75,8 +75,8 @@ interface PropertyDbRow {
   user_id: string;
   name: string;
   electricity_type: 'single' | 'double' | null;
-  created_at: string;
-  updated_at: string;
+  created_at: Date | string | null;
+  updated_at: Date | string | null;
 }
 
 // --- Diff shape for calculateTotal ---
@@ -94,9 +94,9 @@ interface DiffForTotal {
 // Типи для фронту (результати маппінгу)
 
 interface ElectricityRates {
-  single: number;
-  day: number;
-  night: number;
+  single: number | null;
+  day: number | null;
+  night: number | null;
 }
 
 interface TariffFrontend {
@@ -105,13 +105,13 @@ interface TariffFrontend {
   endDate: Date | string | null;
   tariffs: {
     electricity: ElectricityRates;
-    water: number;
-    gas: number;
+    water: number | null;
+    gas: number | null;
   };
   fixedCosts: {
-    internet: number;
-    maintenance: number;
-    gas_delivery: number;
+    internet: number | null;
+    maintenance: number | null;
+    gas_delivery: number | null;
   };
 }
 
@@ -236,7 +236,7 @@ interface ReadingFrontend {
   };
   tariff: TariffFrontend | null;
   total: number;
-  createdAt: string | null;
+  createdAt: Date | string | null;
   /** UA: Заміна лічильника (для префілу форми при редагуванні). EN: Meter replacement (for form pre-fill on edit). */
   replacement?: ReplacementFrontend | null;
 }
@@ -246,8 +246,8 @@ interface PropertyFrontend {
   userId: string;
   name: string;
   electricityType: 'single' | 'double' | null;
-  createdAt: string;
-  updatedAt: string;
+  createdAt: Date | string | null;
+  updatedAt: Date | string | null;
   lastReading: ReadingFrontend | EmptyReadingReturn | null;
   currentTariff: TariffFrontend | null;
 }
@@ -459,19 +459,21 @@ export const mapTariffToFrontend = (tariff: TariffDbRow): TariffFrontend => ({
 
 export const calculateTotal = (diff: DiffForTotal, tariff: TariffDbRow | null): number => {
   if (!tariff) return 0;
+  const rate = (value: number | null) => value ?? 0;
 
   let electricityCost: number;
   if (diff.electricity_day > 0 || diff.electricity_night > 0) {
     electricityCost =
-      diff.electricity_day * tariff.rate_electricity_day +
-      diff.electricity_night * tariff.rate_electricity_night;
+      diff.electricity_day * rate(tariff.rate_electricity_day) +
+      diff.electricity_night * rate(tariff.rate_electricity_night);
   } else {
-    electricityCost = diff.electricity_single * tariff.rate_electricity_single;
+    electricityCost = diff.electricity_single * rate(tariff.rate_electricity_single);
   }
 
-  const waterCost = diff.water * tariff.rate_water;
-  const gasCost = diff.gas * tariff.rate_gas;
-  const fixedCost = tariff.fixed_internet + tariff.fixed_maintenance + tariff.fixed_gas_delivery;
+  const waterCost = diff.water * rate(tariff.rate_water);
+  const gasCost = diff.gas * rate(tariff.rate_gas);
+  const fixedCost =
+    rate(tariff.fixed_internet) + rate(tariff.fixed_maintenance) + rate(tariff.fixed_gas_delivery);
 
   return Math.round((electricityCost + waterCost + gasCost + fixedCost) * 100) / 100;
 };

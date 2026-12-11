@@ -5,9 +5,10 @@ import type {
   PropertyCost,
 } from '@workspace/types';
 import { format, getDate, startOfMonth, subMonths } from 'date-fns';
+import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 
-import { supabase } from '../configs/supabase';
-import { serverError } from '../utils/http-errors';
+import { db } from '../db';
+import { properties, propertyMembers, readings, tariffs } from '../db/schema';
 
 // --- Database Interfaces / Інтерфейси даних з БД ---
 interface DatabaseTariff {
@@ -317,13 +318,16 @@ export const getDashboardAnalytics = async (userId: string): Promise<FullDashboa
 
   const rangeStart = startOfMonth(subMonths(today, 12));
 
-  const { data: owned } = await supabase.from('properties').select('id').eq('user_id', userId);
-  const { data: memberRows } = await supabase
-    .from('property_members')
-    .select('property_id')
-    .eq('user_id', userId);
-  const ownedIds = (owned ?? []).map(p => p.id);
-  const memberIds = (memberRows ?? []).map(r => r.property_id);
+  const owned = await db
+    .select({ id: properties.id })
+    .from(properties)
+    .where(eq(properties.user_id, userId));
+  const memberRows = await db
+    .select({ property_id: propertyMembers.property_id })
+    .from(propertyMembers)
+    .where(eq(propertyMembers.user_id, userId));
+  const ownedIds = owned.map(p => p.id);
+  const memberIds = memberRows.map(r => r.property_id);
   const allIds = [...new Set([...ownedIds, ...memberIds])];
   if (allIds.length === 0) {
     return {
@@ -338,14 +342,26 @@ export const getDashboardAnalytics = async (userId: string): Promise<FullDashboa
     };
   }
 
-  const { data: properties, error } = await supabase
-    .from('properties')
-    .select('*, readings (*), tariffs (*)')
-    .in('id', allIds)
-    .gte('readings.date', format(rangeStart, 'yyyy-MM-dd'));
+  const propertyRows = await db.select().from(properties).where(inArray(properties.id, allIds));
+  const readingRows = await db
+    .select()
+    .from(readings)
+    .where(and(inArray(readings.property_id, allIds), gte(readings.date, rangeStart)));
+  const tariffRows = await db
+    .select()
+    .from(tariffs)
+    .where(inArray(tariffs.property_id, allIds))
+    .orderBy(asc(tariffs.start_date));
 
-  if (error) serverError('Failed to load dashboard data', error);
-  const typedProperties = (properties ?? []) as unknown as DatabaseProperty[];
+  const typedProperties: DatabaseProperty[] = propertyRows.map(prop => ({
+    id: prop.id,
+    name: prop.name,
+    electricity_type: prop.electricity_type,
+    readings: readingRows
+      .filter(r => r.property_id === prop.id)
+      .map(r => ({ ...r, date: r.date.toISOString(), water: r.water ?? 0, gas: r.gas ?? 0 })),
+    tariffs: tariffRows.filter(t => t.property_id === prop.id),
+  }));
 
   // UA: Агрегація по всіх об'єктах. EN: Aggregate across all properties.
   const { monthlyStats, propertyCostsByMonth, latestDataKey, pendingReadingsCount } =

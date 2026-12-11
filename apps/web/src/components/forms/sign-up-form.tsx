@@ -22,12 +22,11 @@ import { toast } from 'sonner';
 
 import GoogleButton from '@/components/forms/components/google-button';
 import { Routes } from '@/constants/router';
-import { createClient } from '@/lib/supabase/client';
+import { authClient } from '@/lib/auth-client';
 
 const SignUpForm = ({ className, ...props }: HTMLAttributes<HTMLFormElement>) => {
   const [isLoading, setIsLoading] = useState(false);
   const router = useRouter();
-  const supabase = createClient();
 
   const form = useForm<UserCreateShema>({
     resolver: zodResolver(userCreateShema),
@@ -41,15 +40,13 @@ const SignUpForm = ({ className, ...props }: HTMLAttributes<HTMLFormElement>) =>
   const onSubmit = async ({ email, password }: UserCreateShema) => {
     setIsLoading(true);
     try {
-      const { error } = await supabase.auth.signUp({
+      const { error } = await authClient.signUp.email({
+        name: email.split('@')[0] ?? email,
         email,
         password,
-        options: {
-          emailRedirectTo: `${window.location.origin}/auth/confirm?next=${Routes.DASHBOARD}`,
-        },
       });
-      if (error) throw error;
-      router.push(Routes.SING_UP_SUCCESS);
+      if (error) throw new Error(error.message ?? 'Sign up failed');
+      router.push(Routes.DASHBOARD);
     } catch (error: unknown) {
       toast.error(error instanceof Error ? error.message : 'An error occurred');
     } finally {

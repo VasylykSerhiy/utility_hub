@@ -14,6 +14,7 @@ case "$TARGET" in
     WEB_SERVICE=web
     SERVER_CONTAINER=utility_server
     WEB_CONTAINER=utility_web
+    SERVER_ENV_FILE=apps/server/.env.production.local
     ;;
   dev)
     APP_DIR=/opt/utility-hub-staging
@@ -22,6 +23,7 @@ case "$TARGET" in
     WEB_SERVICE=web-dev
     SERVER_CONTAINER=utility_server_dev
     WEB_CONTAINER=utility_web_dev
+    SERVER_ENV_FILE=.env.server
     ;;
   *)
     echo "Usage: deploy.sh prod|dev" >&2
@@ -58,7 +60,21 @@ wait_healthy() {
 }
 
 echo "==> [$TARGET] Pulling images"
-docker compose pull "$SERVER_SERVICE" "$WEB_SERVICE"
+for attempt in 1 2 3; do
+  if docker compose pull "$SERVER_SERVICE" "$WEB_SERVICE"; then
+    break
+  fi
+  if [ "$attempt" -eq 3 ]; then
+    echo "==> [$TARGET] Pull failed after $attempt attempts" >&2
+    exit 1
+  fi
+  sleep $((attempt * 10))
+done
+
+if grep -q '^DATABASE_URL=' "$SERVER_ENV_FILE"; then
+  echo "==> [$TARGET] Running database migrations"
+  docker compose run --rm --no-deps "$SERVER_SERVICE" node dist/db/migrate.js
+fi
 
 echo "==> [$TARGET] Restarting containers"
 docker compose up -d --no-deps "$SERVER_SERVICE" "$WEB_SERVICE"

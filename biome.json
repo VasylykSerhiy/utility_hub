@@ -19,6 +19,7 @@
       "!.next",
       "!build",
       "!coverage",
+      "!**/drizzle/meta",
       "!**/package-lock.json",
       "!**/yarn.lock"
     ]
