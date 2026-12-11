@@ -26,11 +26,6 @@ RUN pnpm install --frozen-lockfile
 COPY --from=builder /app/out/full/ ./
 COPY turbo.json turbo.json
 
-ARG NODE
-ENV NODE=${NODE}
-
-COPY apps/server/.env.${NODE}.local apps/server/.env.local
-
 # Бідуємо server-пакет
 RUN pnpm turbo run build --filter=server...
 
@@ -44,6 +39,7 @@ COPY --from=installer /app ./
 WORKDIR /app/apps/server
 
 
+ENV NODE_ENV=production
 ENV PORT=8080
 EXPOSE 8080
 CMD ["node", "dist/main.js"]

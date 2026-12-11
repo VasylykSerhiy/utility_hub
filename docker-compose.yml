@@ -4,9 +4,9 @@ services:
     build:
       context: .
       dockerfile: apps/server/Dockerfile
-      args:
-        NODE: production
     container_name: server
+    env_file:
+      - ./apps/server/.env.production.local
     ports:
       - "8080:8080"
   
