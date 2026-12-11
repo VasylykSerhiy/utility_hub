@@ -8,10 +8,11 @@
   "scripts": {
     "dev": "ts-node-dev --transpile-only src/main.ts",
     "build": "tsc",
-    "lint": "eslint .",
+    "lint": "pnpm -w exec biome check .",
     "start": "node dist/main.js",
     "db:generate": "drizzle-kit generate",
-    "db:migrate": "drizzle-kit migrate"
+    "db:migrate": "drizzle-kit migrate",
+    "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
     "@supabase/supabase-js": "^2.58.0",
