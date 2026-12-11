@@ -88,7 +88,9 @@ export const properties = pgTable(
   'properties',
   {
     id: uuid('id').primaryKey().defaultRandom(),
-    user_id: uuid('user_id').notNull(),
+    user_id: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     name: text('name').notNull(),
     electricity_type: text('electricity_type', { enum: ['single', 'double'] }).notNull(),
     created_at: createdAt(),
@@ -107,7 +109,9 @@ export const propertyMembers = pgTable(
     property_id: uuid('property_id')
       .notNull()
       .references(() => properties.id, { onDelete: 'cascade' }),
-    user_id: uuid('user_id').notNull(),
+    user_id: uuid('user_id')
+      .notNull()
+      .references(() => users.id, { onDelete: 'cascade' }),
     role: text('role', { enum: ['viewer', 'admin'] })
       .notNull()
       .default('viewer'),
@@ -181,7 +185,7 @@ export const auditLog = pgTable(
     property_id: uuid('property_id')
       .notNull()
       .references(() => properties.id, { onDelete: 'cascade' }),
-    user_id: uuid('user_id'),
+    user_id: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
     action: text('action').notNull(),
     entity_type: text('entity_type'),
     entity_id: text('entity_id'),
