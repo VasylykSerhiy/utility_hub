@@ -8,9 +8,11 @@ umask 077
 
 KEEP_DAYS=14
 STAMP=$(date -u +%Y%m%d-%H%M)
+files=()
 
 for db in utility_prod utility_dev; do
   file="backups/$db-$STAMP.dump"
+  files+=("$file")
   docker exec utility_postgres pg_dump -U postgres -Fc "$db" > "$file.tmp"
   mv "$file.tmp" "$file"
 
@@ -25,3 +27,8 @@ for db in utility_prod utility_dev; do
 done
 
 find backups -name '*.dump' -mtime +"$KEEP_DAYS" -delete
+
+# Encrypted copy outside the server (Cloudflare R2), once secrets/r2.env exists.
+if [ -f secrets/r2.env ]; then
+  ./offsite.sh "${files[@]}"
+fi
