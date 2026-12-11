@@ -21,6 +21,7 @@ jobs:
       contents: read
       packages: write
     strategy:
+      fail-fast: false
       matrix:
         app: [server, web]
     steps:
@@ -33,6 +34,14 @@ jobs:
           SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
+          missing=0
+          for name in API_BASE_URL SUPABASE_URL SUPABASE_ANON_KEY; do
+            if [ -z "${!name}" ]; then
+              echo "::error::Build env $name is empty, check repository secrets"
+              missing=1
+            fi
+          done
+          [ "$missing" -eq 0 ]
           printf 'NEXT_PUBLIC_API_BASE_URL=%s\nNEXT_PUBLIC_SUPABASE_URL=%s\nNEXT_PUBLIC_SUPABASE_ANON_KEY=%s\n' \
             "$API_BASE_URL" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > apps/web/.env.production.local
 
@@ -57,7 +66,7 @@ jobs:
           cache-to: type=gha,mode=max,scope=${{ matrix.app }}-${{ env.TARGET }}
 
   deploy:
-    name: Deploy to ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
+    name: Deploy to server
     needs: build
     runs-on: ubuntu-latest
     steps:
