@@ -1,6 +1,8 @@
 import { cn } from '@workspace/ui/lib/utils';
 import Link from 'next/link';
 
+import { ENV_LABEL } from '@/constants/env';
+
 interface ILogoProps {
   className?: string;
   size?: number;
@@ -9,7 +11,7 @@ interface ILogoProps {
 
 const Logo = ({ size = 64, className }: ILogoProps) => {
   return (
-    <Link href='/'>
+    <Link href='/' className='relative inline-block'>
       <svg
         xmlns='http://www.w3.org/2000/svg'
         width={size}
@@ -39,6 +41,11 @@ const Logo = ({ size = 64, className }: ILogoProps) => {
           UtilityHub
         </text>
       </svg>
+      {ENV_LABEL && (
+        <span className='absolute -top-2 -right-3 rounded-md bg-orange-500 px-1.5 py-0.5 font-bold text-[10px] text-white uppercase leading-none tracking-wide shadow'>
+          {ENV_LABEL}
+        </span>
+      )}
     </Link>
   );
 };
