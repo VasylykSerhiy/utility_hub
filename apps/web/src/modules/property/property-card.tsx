@@ -76,9 +76,7 @@ export function PropertyCard({ lastReading, name, id, role }: IProperty) {
         </span>
       )}
       <CardFooter>
-        <div
-          className={`grid w-full gap-2 ${canEdit ? 'grid-cols-2' : 'grid-cols-1'}`}
-        >
+        <div className={`grid w-full gap-2 ${canEdit ? 'grid-cols-2' : 'grid-cols-1'}`}>
           <Link href={`${Routes.PROPERTY}/${id}`}>
             <Button className='w-full'>{t('BUTTONS.MORE')}</Button>
           </Link>

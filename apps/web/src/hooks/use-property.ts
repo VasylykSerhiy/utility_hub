@@ -1,9 +1,9 @@
 import {
   keepPreviousData,
+  type QueryClient,
   useMutation,
   useQuery,
   useQueryClient,
-  type QueryClient,
 } from '@tanstack/react-query';
 import type { GetPropertyMonth, GetPropertyMonths, GetPropertyTariffs } from '@workspace/types';
 import type { CreatePropertySchema, UpdatePropertySchema } from '@workspace/utils';
@@ -184,11 +184,7 @@ export const getPropertyMembers = (propertyId: string) => {
   });
 };
 
-export const getPropertyAuditLog = (
-  propertyId: string,
-  page: number,
-  pageSize: number,
-) => {
+export const getPropertyAuditLog = (propertyId: string, page: number, pageSize: number) => {
   return useQuery({
     queryKey: [queryKeys.propertyAuditLog, propertyId, page, pageSize],
     queryFn: () => propertyService.getPropertyAuditLog(propertyId, page, pageSize),

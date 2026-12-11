@@ -32,7 +32,10 @@ const PropertyAuditLog = ({ propertyId }: { propertyId: string }) => {
   };
 
   const userDisplay = (entry: IAuditLogEntry): string => {
-    const email = entry.details && typeof entry.details.actor_email === 'string' ? entry.details.actor_email : null;
+    const email =
+      entry.details && typeof entry.details.actor_email === 'string'
+        ? entry.details.actor_email
+        : null;
     return email ?? (entry.userId ? `${entry.userId.slice(0, 8)}…` : '—');
   };
 
@@ -54,12 +57,7 @@ const PropertyAuditLog = ({ propertyId }: { propertyId: string }) => {
         <p className='text-muted-foreground text-sm'>{t('AUDIT.DESCRIPTION')}</p>
       </CardHeader>
       <CardContent>
-        <Table
-          withPagination
-          handlePage={setPage}
-          page={page}
-          totalPages={data?.totalPages ?? 1}
-        >
+        <Table withPagination handlePage={setPage} page={page} totalPages={data?.totalPages ?? 1}>
           <TableHeader>
             <TableRow>
               <TableHead>{t('AUDIT.DATE')}</TableHead>
@@ -83,7 +81,11 @@ const PropertyAuditLog = ({ propertyId }: { propertyId: string }) => {
                   </TableCell>
                   <TableCell
                     className='font-mono text-muted-foreground text-xs'
-                    title={typeof entry.details?.actor_email === 'string' ? entry.details.actor_email : entry.userId}
+                    title={
+                      typeof entry.details?.actor_email === 'string'
+                        ? entry.details.actor_email
+                        : entry.userId
+                    }
                   >
                     {userDisplay(entry)}
                   </TableCell>

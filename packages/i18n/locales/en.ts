@@ -25,7 +25,8 @@ const en = {
   'PROPERTY.CREATE.TITLE': 'Create New Property',
   'PROPERTY.VIEW_ONLY': 'View only',
   'PROPERTY.MEMBERS.TITLE': 'Members',
-  'PROPERTY.MEMBERS.DESCRIPTION': 'Invite users: Viewer (read-only) or Admin (full access). Only the property owner can manage members.',
+  'PROPERTY.MEMBERS.DESCRIPTION':
+    'Invite users: Viewer (read-only) or Admin (full access). Only the property owner can manage members.',
   'PROPERTY.MEMBERS.BY_EMAIL': 'By email',
   'PROPERTY.MEMBERS.BY_USER_ID': 'By user ID',
   'PROPERTY.MEMBERS.EMAIL_PLACEHOLDER': 'email@example.com',
@@ -121,7 +122,8 @@ const en = {
   ELECTRICITY_NIGHT: 'Electricity (Night)',
   ELECTRICITY_SELECT: 'Electricity Meter Type',
   METER_REPLACEMENT: 'Meter replacement',
-  METER_REPLACEMENT_HINT: 'If this reading is after a meter replacement, enter the new meter start value (usually 0) and optionally the old meter final reading.',
+  METER_REPLACEMENT_HINT:
+    'If this reading is after a meter replacement, enter the new meter start value (usually 0) and optionally the old meter final reading.',
   METER_REPLACEMENT_BASELINE: 'New meter start value',
   METER_REPLACEMENT_OLD_FINAL: 'Old meter final reading',
   WATER: 'Water',

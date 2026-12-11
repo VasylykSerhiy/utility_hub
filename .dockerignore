@@ -1,5 +1,5 @@
-# UA: .env НЕ виключаємо — web і server Dockerfile копіюють .env.${NODE}.local під час білду.
-# EN: .env not excluded — web and server Dockerfiles COPY .env.${NODE}.local at build.
+apps/server/.env*
+!apps/server/.env.example
 
 # Git
 .git

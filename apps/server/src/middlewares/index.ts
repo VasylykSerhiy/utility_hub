@@ -1,2 +1,1 @@
-export { default as authMiddleware } from './auth.middleware';
-export { requireAuth } from './auth.middleware';
+export { default as authMiddleware, requireAuth } from './auth.middleware';

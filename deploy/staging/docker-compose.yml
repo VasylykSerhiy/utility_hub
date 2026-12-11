@@ -1,0 +1,21 @@
+services:
+  server-dev:
+    container_name: utility_server_dev
+    image: ghcr.io/vasylykserhiy/utility_hub/server:dev
+    restart: unless-stopped
+    expose:
+      - "8080"
+    env_file:
+      - ./.env.server
+
+  web-dev:
+    container_name: utility_web_dev
+    image: ghcr.io/vasylykserhiy/utility_hub/web:dev
+    restart: unless-stopped
+    expose:
+      - "3000"
+
+networks:
+  default:
+    name: utility-network
+    external: true
