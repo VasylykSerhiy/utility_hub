@@ -2,16 +2,20 @@ name: Deploy
 
 on:
   push:
-    branches: [main]
+    branches: [main, dev]
   workflow_dispatch:
 
 concurrency:
-  group: deploy-production
+  group: deploy-${{ github.ref_name }}
   cancel-in-progress: false
+
+env:
+  TARGET: ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
 
 jobs:
   build:
     name: Build & push (${{ matrix.app }})
+    if: github.ref_name == 'main' || github.ref_name == 'dev'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -25,7 +29,7 @@ jobs:
       - name: Web env for build
         if: matrix.app == 'web'
         env:
-          API_BASE_URL: ${{ secrets.NEXT_PUBLIC_API_BASE_URL }}
+          API_BASE_URL: ${{ github.ref_name == 'main' && secrets.NEXT_PUBLIC_API_BASE_URL || secrets.DEV_NEXT_PUBLIC_API_BASE_URL }}
           SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
           SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
@@ -47,13 +51,13 @@ jobs:
           build-args: NODE=production
           push: true
           tags: |
-            ghcr.io/vasylykserhiy/utility_hub/${{ matrix.app }}:prod
+            ghcr.io/vasylykserhiy/utility_hub/${{ matrix.app }}:${{ env.TARGET }}
             ghcr.io/vasylykserhiy/utility_hub/${{ matrix.app }}:${{ github.sha }}
-          cache-from: type=gha,scope=${{ matrix.app }}
-          cache-to: type=gha,mode=max,scope=${{ matrix.app }}
+          cache-from: type=gha,scope=${{ matrix.app }}-${{ env.TARGET }}
+          cache-to: type=gha,mode=max,scope=${{ matrix.app }}-${{ env.TARGET }}
 
   deploy:
-    name: Deploy to server
+    name: Deploy to ${{ github.ref_name == 'main' && 'prod' || 'dev' }}
     needs: build
     runs-on: ubuntu-latest
     steps:
@@ -67,4 +71,4 @@ jobs:
           printf '%s\n' "$SSH_KEY" > ~/.ssh/deploy_key
           chmod 600 ~/.ssh/deploy_key
           printf '%s\n' "$KNOWN_HOSTS" > ~/.ssh/known_hosts
-          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes "root@$HOST"
+          ssh -i ~/.ssh/deploy_key -o IdentitiesOnly=yes "root@$HOST" "$TARGET"
