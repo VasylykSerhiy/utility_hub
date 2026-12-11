@@ -25,9 +25,9 @@ jobs:
       - name: Web env for build
         if: matrix.app == 'web'
         env:
-          API_BASE_URL: ${{ vars.NEXT_PUBLIC_API_BASE_URL }}
-          SUPABASE_URL: ${{ vars.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ vars.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
+          API_BASE_URL: ${{ secrets.NEXT_PUBLIC_API_BASE_URL }}
+          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
+          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
           printf 'NEXT_PUBLIC_API_BASE_URL=%s\nNEXT_PUBLIC_SUPABASE_URL=%s\nNEXT_PUBLIC_SUPABASE_ANON_KEY=%s\n' \
             "$API_BASE_URL" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" > apps/web/.env.production.local
