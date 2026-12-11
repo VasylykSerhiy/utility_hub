@@ -40,7 +40,7 @@ export function UpdatePasswordForm({ className, ...props }: UpdatePasswordFormPr
       if (!token) throw new Error('The reset link is invalid or has expired');
       const { error } = await authClient.resetPassword({ newPassword: password, token });
       if (error) throw new Error(error.message ?? 'An error occurred');
-      push(Routes.SING_IN);
+      push(Routes.SIGN_IN);
     } catch (error: unknown) {
       form.setError('password', {
         message: error instanceof Error ? error.message : 'An error occurred',

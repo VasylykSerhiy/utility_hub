@@ -12,7 +12,7 @@ export function middleware(request: NextRequest) {
   }
 
   if (pathname === '/auth') {
-    return Response.redirect(new URL(Routes.SING_IN, request.url));
+    return Response.redirect(new URL(Routes.SIGN_IN, request.url));
   }
 
   const hasSession = Boolean(getSessionCookie(request, { cookiePrefix: AUTH_COOKIE_PREFIX }));
@@ -20,7 +20,7 @@ export function middleware(request: NextRequest) {
   const isPublicAuthRoute = pathname.startsWith('/auth/error');
 
   if (!hasSession && !isAuthRoute) {
-    return NextResponse.redirect(new URL(Routes.SING_IN, request.url));
+    return NextResponse.redirect(new URL(Routes.SIGN_IN, request.url));
   }
 
   if (hasSession && isAuthRoute && !isPublicAuthRoute) {

@@ -24,7 +24,7 @@ export function ProfileDropdown() {
 
   const handleSignOut = async () => {
     await authClient.signOut();
-    router.push(Routes.SING_IN);
+    router.push(Routes.SIGN_IN);
   };
 
   if (isLoading) {
