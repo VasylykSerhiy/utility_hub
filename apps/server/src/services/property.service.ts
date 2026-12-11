@@ -1,9 +1,8 @@
 import type { CreatePropertySchema, UpdatePropertySchema } from '@workspace/utils';
-import { and, asc, desc, eq, gte, inArray, isNull } from 'drizzle-orm';
+import { and, asc, desc, eq, gte, inArray, isNull, sql } from 'drizzle-orm';
 
-import { supabase } from '../configs/supabase';
 import { db } from '../db';
-import { properties, propertyMembers, readingsStats, tariffs } from '../db/schema';
+import { properties, propertyMembers, readingsStats, tariffs, users } from '../db/schema';
 import {
   createEmptyReading,
   mapPropertyToFrontend,
@@ -367,26 +366,16 @@ const getPropertyMembers = async (userId: string, propertyId: string) => {
   }));
 };
 
-/** UA: Знайти user id за email через Auth Admin (listUsers + пошук). EN: Resolve user id by email via Auth Admin. */
+/** UA: Знайти user id за email. EN: Resolve user id by email. */
 const findUserIdByEmail = async (email: string): Promise<string> => {
   const normalized = email.trim().toLowerCase();
   if (!normalized) badRequest('Email is required');
-  let page = 1;
-  const perPage = 500;
-  while (true) {
-    const { data, error } = await supabase.auth.admin.listUsers({
-      page,
-      perPage,
-    });
-    if (error) serverError('Failed to search users', error);
-    const users = data?.users ?? [];
-    const found = users.find(u => (u.email ?? '').toLowerCase() === normalized);
-    if (found) return found.id;
-    if (users.length < perPage) break;
-    page += 1;
-  }
-  notFound('User with this email not found');
-  return '';
+  const [user] = await db
+    .select({ id: users.id })
+    .from(users)
+    .where(eq(sql`lower(${users.email})`, normalized));
+  if (!user) notFound('User with this email not found');
+  return user.id;
 };
 
 const MEMBER_ROLES = ['viewer', 'admin'] as const;
@@ -428,9 +417,11 @@ const addPropertyMember = async ({
 
     if (hasUserId && memberUserId) {
       const resolvedUserId = memberUserId.trim();
-      const { data: authUser, error: authError } =
-        await supabase.auth.admin.getUserById(resolvedUserId);
-      if (authError || !authUser?.user) notFound('User not found');
+      const [user] = await db
+        .select({ id: users.id })
+        .from(users)
+        .where(eq(users.id, resolvedUserId));
+      if (!user) notFound('User not found');
       return resolvedUserId;
     }
 

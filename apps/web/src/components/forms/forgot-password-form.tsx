@@ -18,7 +18,7 @@ import { type UserForgotPassword, userForgotPassword } from '@workspace/utils';
 import { useForm } from 'react-hook-form';
 
 import { Routes } from '@/constants/router';
-import { createClient } from '@/lib/supabase/client';
+import { authClient } from '@/lib/auth-client';
 
 interface ForgotPasswordFormProps extends HTMLAttributes<HTMLFormElement> {
   setSuccess: (success: boolean) => void;
@@ -26,8 +26,6 @@ interface ForgotPasswordFormProps extends HTMLAttributes<HTMLFormElement> {
 
 export function ForgotPasswordForm({ className, setSuccess, ...props }: ForgotPasswordFormProps) {
   const [isLoading, setIsLoading] = useState(false);
-
-  const supabase = createClient();
 
   const form = useForm<UserForgotPassword>({
     resolver: zodResolver(userForgotPassword),
@@ -38,10 +36,11 @@ export function ForgotPasswordForm({ className, setSuccess, ...props }: ForgotPa
     setIsLoading(true);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(data.email, {
-        redirectTo: `${window.location.origin}/${Routes.UPDATE_PASSWORD}`,
+      const { error } = await authClient.requestPasswordReset({
+        email: data.email,
+        redirectTo: `${window.location.origin}${Routes.UPDATE_PASSWORD}`,
       });
-      if (error) throw error;
+      if (error) throw new Error(error.message ?? 'An error occurred');
       setSuccess(true);
     } catch (error: unknown) {
       form.setError('email', {

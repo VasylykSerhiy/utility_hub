@@ -16,15 +16,14 @@ import { useRouter } from 'next/navigation';
 
 import { Routes } from '@/constants/router';
 import { getMyInfo } from '@/hooks/use-user';
-import { createClient } from '@/lib/supabase/client';
+import { authClient } from '@/lib/auth-client';
 
 export function ProfileDropdown() {
   const router = useRouter();
   const { data, isLoading } = getMyInfo();
-  const supabase = createClient();
 
   const handleSignOut = async () => {
-    await supabase.auth.signOut();
+    await authClient.signOut();
     router.push(Routes.SING_IN);
   };
 

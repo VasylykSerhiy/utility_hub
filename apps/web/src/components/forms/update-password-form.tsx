@@ -15,18 +15,18 @@ import {
 import { PasswordInput } from '@workspace/ui/components/password-input';
 import { cn } from '@workspace/ui/lib/utils';
 import { type UserUpdatePassword, userUpdatePassword } from '@workspace/utils';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import { useForm } from 'react-hook-form';
 
 import { Routes } from '@/constants/router';
-import { createClient } from '@/lib/supabase/client';
+import { authClient } from '@/lib/auth-client';
 
 interface UpdatePasswordFormProps extends HTMLAttributes<HTMLFormElement> {}
 
 export function UpdatePasswordForm({ className, ...props }: UpdatePasswordFormProps) {
   const [isLoading, setIsLoading] = useState(false);
   const { push } = useRouter();
-  const supabase = createClient();
+  const token = useSearchParams().get('token');
 
   const form = useForm<UserUpdatePassword>({
     resolver: zodResolver(userUpdatePassword),
@@ -37,9 +37,10 @@ export function UpdatePasswordForm({ className, ...props }: UpdatePasswordFormPr
     setIsLoading(true);
 
     try {
-      const { error } = await supabase.auth.updateUser({ password });
-      if (error) throw error;
-      push(Routes.DASHBOARD);
+      if (!token) throw new Error('The reset link is invalid or has expired');
+      const { error } = await authClient.resetPassword({ newPassword: password, token });
+      if (error) throw new Error(error.message ?? 'An error occurred');
+      push(Routes.SING_IN);
     } catch (error: unknown) {
       form.setError('password', {
         message: error instanceof Error ? error.message : 'An error occurred',

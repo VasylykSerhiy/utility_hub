@@ -1,7 +1,6 @@
 import axios, { type AxiosInstance, isAxiosError } from 'axios';
 
 import { Routes } from '@/constants/router';
-import { createClient } from '@/lib/supabase/client';
 
 const rawApiBaseUrl = process.env.NEXT_PUBLIC_API_BASE_URL;
 
@@ -14,7 +13,6 @@ const apiBaseUrl = rawApiBaseUrl.replace(/\/+$/, '');
 export const API_URL = `${apiBaseUrl}/v1`;
 
 export enum API {
-  AUTH = '/auth',
   ME = '/users/me',
   PROPERTIES = '/properties',
   DASHBOARD = '/dashboard',
@@ -33,25 +31,7 @@ export const apiAuth: AxiosInstance = axios.create({
   baseURL: API_URL,
   timeout: 0,
   headers: defaultHeaders,
-});
-
-apiAuth.interceptors.request.use(async request => {
-  const supabase = createClient();
-  const {
-    data: { session },
-  } = await supabase.auth.getSession();
-
-  const accessToken = session?.access_token;
-
-  if (!accessToken) {
-    return Promise.reject(new Error('No access token available'));
-  }
-
-  if (request.headers) {
-    request.headers.Authorization = `Bearer ${accessToken}`;
-  }
-
-  return request;
+  withCredentials: true,
 });
 
 apiAuth.interceptors.response.use(

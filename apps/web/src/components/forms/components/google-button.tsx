@@ -2,28 +2,26 @@ import { useState } from 'react';
 
 import { Button } from '@workspace/ui/components/button';
 import GoogleIcon from '@workspace/ui/components/icons/google';
-import { useSearchParams } from 'next/navigation';
 import { toast } from 'sonner';
 
 import { Routes } from '@/constants/router';
-import { createClient } from '@/lib/supabase/client';
+import { authClient } from '@/lib/auth-client';
 
 const GoogleButton = () => {
   const [isLoading, setIsLoading] = useState(false);
-  const supabase = createClient();
-  const searchParams = useSearchParams();
-  const _next = searchParams.get('next');
 
   const signInWithGoogle = async () => {
     setIsLoading(true);
     try {
-      const { error } = await supabase.auth.signInWithOAuth({
+      const { error } = await authClient.signIn.social({
         provider: 'google',
-        options: {
-          redirectTo: `${window.location.origin}/auth/confirm?next=${Routes.DASHBOARD}`,
-        },
+        callbackURL: `${window.location.origin}${Routes.DASHBOARD}`,
+        errorCallbackURL: `${window.location.origin}/auth/error`,
       });
-      if (error) toast.error(error?.message);
+      if (error) {
+        toast.error(error.message ?? 'Error signing in with Google');
+        setIsLoading(false);
+      }
     } catch (_error) {
       toast('Error signing in with Google', { duration: 1000 });
       setIsLoading(false);

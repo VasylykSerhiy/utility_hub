@@ -1,28 +1,27 @@
+import { toNodeHandler } from 'better-auth/node';
 import cors from 'cors';
-import dotenv from 'dotenv';
 import express, { type NextFunction, type Request, type Response } from 'express';
 import morgan from 'morgan';
 
+import { auth } from './auth';
 import { ClientError } from './models/errors';
 import { errorResponseHandler } from './responses';
 import routes from './routes';
 import { getPgErrorCode, PG_INVALID_TEXT_REPRESENTATION } from './utils/pg-error';
 
-dotenv.config({
-  path: '.env.local',
-});
-
 const app: express.Express = express();
 
 app.use(morgan('tiny'));
-
-app.use(express.json({ limit: '1mb' }));
 
 const allowedOrigins = process.env.ALLOWED_ORIGINS?.split(',')
   .map(origin => origin.trim())
   .filter(Boolean);
 
-app.use(allowedOrigins?.length ? cors({ origin: allowedOrigins }) : cors());
+app.use(cors({ origin: allowedOrigins?.length ? allowedOrigins : true, credentials: true }));
+
+app.all('/api/auth/*splat', toNodeHandler(auth));
+
+app.use(express.json({ limit: '1mb' }));
 
 app.get('/health', (_req, res) => {
   res.json({ status: 'ok' });
