@@ -178,9 +178,21 @@ Docker-образи збирає GitHub Actions ([`.github/workflows/deploy.yml`
 | `NEXT_PUBLIC_API_BASE_URL` | Адреса API для prod-збірки сайту |
 | `DEV_NEXT_PUBLIC_API_BASE_URL` | Те саме для dev/staging |
 
-Публічну частину ключа деплою додайте в `~/.ssh/authorized_keys` з обмеженням, щоб він міг запускати лише цей скрипт:
+GitHub Actions входить як окремий користувач `deploy`. Він не має пароля, не входить у групу `docker` і через sudo може запускати лише `deploy.sh prod` або `deploy.sh dev`. Навіть якщо ключ деплою вкрадуть, отримати root або керувати Docker напряму з ним не вийде.
+
+```bash
+useradd --create-home --shell /bin/bash deploy
+usermod -p '*' deploy            # без пароля, але вхід за ключем працює
+echo 'deploy ALL=(root) NOPASSWD: /шлях/до/deploy.sh prod, /шлях/до/deploy.sh dev' > /tmp/deploy.sudoers
+visudo -cf /tmp/deploy.sudoers && install -m 0440 /tmp/deploy.sudoers /etc/sudoers.d/deploy
+install -d -m 700 -o deploy -g deploy /home/deploy/.ssh
 ```
-restrict,command="/шлях/до/deploy.sh" ssh-ed25519 AAAA... github-deploy
+
+`deploy.sh` має належати root і бути доступним лише йому (`chmod 700`), щоб `deploy` не міг його змінити.
+
+Публічну частину ключа деплою додайте в `/home/deploy/.ssh/authorized_keys` (власник `deploy`, права 600) з обмеженням, щоб він міг запускати лише цей скрипт:
+```
+restrict,command="sudo -n /шлях/до/deploy.sh \"$SSH_ORIGINAL_COMMAND\"" ssh-ed25519 AAAA... github-deploy
 ```
 
 ---
