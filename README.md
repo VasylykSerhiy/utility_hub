@@ -18,7 +18,6 @@
   - [Змінні середовища / Environment Variables](#змінні-середовища--environment-variables)
     - [Backend (`apps/server`)](#backend-appsserver)
     - [Frontend (`apps/web`)](#frontend-appsweb)
-    - [GitHub Actions (Supabase Keep-Alive)](#github-actions-supabase-keep-alive)
   - [Запуск / Running](#запуск--running)
     - [Усі сервіси (web + server)](#усі-сервіси-web--server)
     - [Тільки frontend](#тільки-frontend)
@@ -84,7 +83,6 @@ utility_hub/
 │   │   │   ├── services/       # business logic (property, reading, audit, dashboard, tariff), Supabase
 │   │   │   ├── responses/     # success/error response handlers
 │   │   │   └── utils/
-│   │   ├── scripts/            # keep-alive.ts (Supabase ping)
 │   │   ├── Dockerfile
 │   │   └── package.json
 │   │
@@ -112,7 +110,7 @@ utility_hub/
 │   ├── ui/                     # shadcn/ui components (button, card, dialog, table, chart, …)
 │   └── utils/                  # Zod schemas, dateFormat, formats, queryClient, translations
 │
-├── .github/workflows/          # Supabase keep-alive (cron Mon/Thu)
+├── .github/workflows/          # CI (Biome, typecheck, build) and Deploy
 ├── docker-compose.yml          # server image
 ├── pnpm-workspace.yaml
 ├── turbo.json
@@ -179,13 +177,6 @@ utility_hub/
 | `NEXT_PUBLIC_API_URL` або аналог | Base URL API (наприклад `http://localhost:3010`) для axios/API-клієнта |
 
 Переконайтесь, що в коді клієнта (axios, env) використовуються ті самі імена змінних.
-
-### GitHub Actions (Supabase Keep-Alive)
-
-У репозиторії потрібні секрети:
-
-- `SUPABASE_URL`
-- `SUPABASE_SERVICE_ROLE_KEY`
 
 ---
 
@@ -302,11 +293,8 @@ docker-compose up --build
 
 ## CI/CD
 
-- **GitHub Actions:** workflow `Supabase Keep-Alive (pnpm)` у `.github/workflows/supabase-keep-alive.yml`.  
-- **Призначення:** періодичний “пінґ” Supabase (скрипт `apps/server/scripts/keep-alive.ts`), щоб тримати бездіяльний проєкт активним.  
-- **Розклад:** cron `0 0 * * 1,4` (Пн та Чт о 00:00 UTC).  
-- **Ручний запуск:** `workflow_dispatch`.  
-- Потрібні секрети: `SUPABASE_URL`, `SUPABASE_SERVICE_ROLE_KEY`.
+- **CI** (`.github/workflows/ci.yml`): Biome, typecheck і build на кожен push у `dev` і на PR у `main`.
+- **Deploy** (`.github/workflows/deploy.yml`): push у `dev` розгортає staging, merge у `main` — production. Деталі в [deploy/SETUP.md](deploy/SETUP.md).
 
 ---
 
