@@ -50,6 +50,7 @@ Request flow: `routes/*.routes.ts` → `middlewares` (`authMiddleware.requireAut
 | `services/property-access.service.ts` | Access checks. Use them in every property service: `ensureCanAccessProperty` (any member), `ensureOwner` (owner or admin), `ensureStrictOwner` (owner only). |
 | `services/audit.service.ts` | `insertAuditLog`, `AUDIT_ACTIONS`. Log changes to a property. |
 | `services/tariff.service.ts` | `findTariffForDate`, `getLatestTariffRow`. |
+| `calculations/reading-cost.ts` | **The only place that turns readings + tariff into money**: `meterConsumption`, `readingConsumption`, `readingCosts` (breakdown + total), `tariffForDate`. Used by the property mapper and the dashboard. Change money logic here and in `*.test.ts` next to it. |
 | `utils/http-errors.ts` | `badRequest`, `unauthorized`, `forbidden`, `notFound`, `conflict`, `serverError`, `assertFound`. Throw these and do not build error responses by hand. |
 | `utils/` | `getUserId(req)`, `parsePagination`, `validateRequest`, `getPgErrorCode`. |
 | `auth.ts` | Better Auth config (Google, email+password, rate limits, cookies). `email.ts`: `sendEmailInBackground` + email templates (Resend). |
@@ -70,7 +71,8 @@ Request flow: `routes/*.routes.ts` → `middlewares` (`authMiddleware.requireAut
 pnpm dev                                  # API :8080 + web :3000
 pnpm check                                # Biome format + lint with fixes
 pnpm --filter web typecheck
-pnpm --filter server build                # tsc, also the server typecheck
+pnpm --filter server build                # tsc (tsconfig.build.json, without tests)
+pnpm --filter server test                 # Vitest: src/**/*.test.ts
 pnpm --filter server db:generate          # migration from schema.ts changes
 pnpm --filter server db:migrate           # needs DATABASE_URL in the environment
 ```
@@ -78,4 +80,4 @@ pnpm --filter server db:migrate           # needs DATABASE_URL in the environmen
 ## Git
 
 - Work on `dev`. Pushing `dev` deploys staging. A PR `dev` → `main` deploys production.
-- CI must pass: Biome, typecheck and build.
+- CI must pass: Biome, typecheck, server tests and build.

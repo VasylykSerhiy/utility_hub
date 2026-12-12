@@ -1,5 +1,7 @@
 import type { MonthSchema } from '@workspace/utils';
 
+import { type MeterValues, readingConsumption, readingCosts } from '../calculations/reading-cost';
+
 // --- DB row types (snake_case from database) ---
 // Типи рядків БД (snake_case з бази даних)
 
@@ -77,17 +79,6 @@ interface PropertyDbRow {
   electricity_type: 'single' | 'double' | null;
   created_at: Date | string | null;
   updated_at: Date | string | null;
-}
-
-// --- Diff shape for calculateTotal ---
-// Форма різниці для calculateTotal
-
-interface DiffForTotal {
-  water: number;
-  gas: number;
-  electricity_single: number;
-  electricity_day: number;
-  electricity_night: number;
 }
 
 // --- Frontend (mapped) types ---
@@ -254,110 +245,6 @@ interface PropertyFrontend {
 
 // --- Helpers ---
 
-/**
- * UA: Рахує ефективну різницю для одного лічильника при заміні (baseline / old_final).
- * EN: Computes effective diff for one meter when replacement fields are set.
- */
-function effectiveDiff(
-  current: number | null,
-  prev: number | null,
-  baseline: number | null | undefined,
-  oldFinal: number | null | undefined,
-): number {
-  if (current === null) return 0;
-  const prevVal = prev ?? 0;
-  if (oldFinal != null) {
-    return Math.max(0, oldFinal - prevVal) + Math.max(0, current - (baseline ?? 0));
-  }
-  const effectivePrev = baseline != null ? baseline : prevVal;
-  return Math.max(0, current - effectivePrev);
-}
-
-function diffOne(
-  reading: ReadingDbRow,
-  key: 'water' | 'gas',
-  diffKey: 'diff_water' | 'diff_gas',
-  prevKey: 'prev_water' | 'prev_gas',
-  baselineKey: 'water_baseline' | 'gas_baseline',
-  oldFinalKey: 'water_old_final' | 'gas_old_final',
-): number {
-  const current = reading[key];
-  const hasReplacement = reading[baselineKey] != null || reading[oldFinalKey] != null;
-  return hasReplacement
-    ? effectiveDiff(
-        current,
-        reading[prevKey] ?? null,
-        reading[baselineKey] ?? null,
-        reading[oldFinalKey] ?? null,
-      )
-    : Math.max(reading[diffKey] ?? 0, 0);
-}
-
-const ELECTRICITY_KEYS: Record<
-  'single' | 'day' | 'night',
-  {
-    current: keyof ReadingDbRow;
-    prev: keyof ReadingDbRow;
-    baseline: keyof ReadingDbRow;
-    oldFinal: keyof ReadingDbRow;
-    diff: keyof ReadingDbRow;
-  }
-> = {
-  single: {
-    current: 'electricity_single',
-    prev: 'prev_electricity_single',
-    baseline: 'electricity_baseline_single',
-    oldFinal: 'electricity_old_final_single',
-    diff: 'diff_electricity_single',
-  },
-  day: {
-    current: 'electricity_day',
-    prev: 'prev_electricity_day',
-    baseline: 'electricity_baseline_day',
-    oldFinal: 'electricity_old_final_day',
-    diff: 'diff_electricity_day',
-  },
-  night: {
-    current: 'electricity_night',
-    prev: 'prev_electricity_night',
-    baseline: 'electricity_baseline_night',
-    oldFinal: 'electricity_old_final_night',
-    diff: 'diff_electricity_night',
-  },
-};
-
-function diffElectricity(reading: ReadingDbRow, kind: 'single' | 'day' | 'night'): number {
-  const k = ELECTRICITY_KEYS[kind];
-  const current = reading[k.current] as number | null;
-  const hasReplacement = reading[k.baseline] != null || reading[k.oldFinal] != null;
-  return hasReplacement
-    ? effectiveDiff(
-        current,
-        (reading[k.prev] as number | null) ?? null,
-        (reading[k.baseline] as number | null | undefined) ?? null,
-        (reading[k.oldFinal] as number | null | undefined) ?? null,
-      )
-    : Math.max((reading[k.diff] as number | null | undefined) ?? 0, 0);
-}
-
-/** UA: Обчислює diff для одного запису (з урахуванням заміни лічильника). EN: Computes diff for one reading (meter replacement aware). */
-function computeDiffForReading(reading: ReadingDbRow): DiffForTotal {
-  return {
-    water: diffOne(
-      reading,
-      'water',
-      'diff_water',
-      'prev_water',
-      'water_baseline',
-      'water_old_final',
-    ),
-    gas: diffOne(reading, 'gas', 'diff_gas', 'prev_gas', 'gas_baseline', 'gas_old_final'),
-    electricity_single: diffElectricity(reading, 'single'),
-    electricity_day: diffElectricity(reading, 'day'),
-    electricity_night: diffElectricity(reading, 'night'),
-  };
-}
-
 function setElectricityReplacement(
   payload: ReadingsDbRow,
   e: NonNullable<MonthSchema['replacement']>['electricity'],
@@ -381,6 +268,18 @@ function applyReplacementToPayload(
   if (replacement.water?.oldFinal != null) payload.water_old_final = replacement.water.oldFinal;
   if (replacement.gas?.baseline != null) payload.gas_baseline = replacement.gas.baseline;
   if (replacement.gas?.oldFinal != null) payload.gas_old_final = replacement.gas.oldFinal;
+}
+
+/** Meter values of the previous reading (from view_readings_stats), or null for the first reading. */
+function previousMeterValues(reading: ReadingDbRow): MeterValues | null {
+  const prev: MeterValues = {
+    water: reading.prev_water ?? null,
+    gas: reading.prev_gas ?? null,
+    electricity_single: reading.prev_electricity_single ?? null,
+    electricity_day: reading.prev_electricity_day ?? null,
+    electricity_night: reading.prev_electricity_night ?? null,
+  };
+  return Object.values(prev).every(v => v == null) ? null : prev;
 }
 
 function resolveElectricityType(
@@ -457,27 +356,6 @@ export const mapTariffToFrontend = (tariff: TariffDbRow): TariffFrontend => ({
   },
 });
 
-export const calculateTotal = (diff: DiffForTotal, tariff: TariffDbRow | null): number => {
-  if (!tariff) return 0;
-  const rate = (value: number | null) => value ?? 0;
-
-  let electricityCost: number;
-  if (diff.electricity_day > 0 || diff.electricity_night > 0) {
-    electricityCost =
-      diff.electricity_day * rate(tariff.rate_electricity_day) +
-      diff.electricity_night * rate(tariff.rate_electricity_night);
-  } else {
-    electricityCost = diff.electricity_single * rate(tariff.rate_electricity_single);
-  }
-
-  const waterCost = diff.water * rate(tariff.rate_water);
-  const gasCost = diff.gas * rate(tariff.rate_gas);
-  const fixedCost =
-    rate(tariff.fixed_internet) + rate(tariff.fixed_maintenance) + rate(tariff.fixed_gas_delivery);
-
-  return Math.round((electricityCost + waterCost + gasCost + fixedCost) * 100) / 100;
-};
-
 export const mapFormDataToDb = (data: Partial<MonthSchema>, propertyId?: string): ReadingsDbRow => {
   const payload: ReadingsDbRow = {};
 
@@ -536,8 +414,9 @@ export const mapReadingToFrontend = (
   // we force 'double' for this record (handles meter type change in history).
 
   const actualType = resolveElectricityType(reading, propertyElectricityType);
-  const diff = computeDiffForReading(reading);
-  const total = tariff ? calculateTotal(diff, tariff) : 0;
+  const prev = previousMeterValues(reading);
+  const diff = readingConsumption(reading, prev);
+  const total = readingCosts(reading, prev, tariff).total;
   const replacement = buildReplacementFromReading(reading);
 
   return {

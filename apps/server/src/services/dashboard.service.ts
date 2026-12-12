@@ -7,39 +7,22 @@ import type {
 import { format, getDate, startOfMonth, subMonths } from 'date-fns';
 import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 
+import {
+  type ReadingValues,
+  readingCosts,
+  type TariffRates,
+  tariffForDate,
+} from '../calculations/reading-cost';
 import { db } from '../db';
 import { properties, propertyMembers, readings, tariffs } from '../db/schema';
 
 // --- Database Interfaces / Інтерфейси даних з БД ---
-interface DatabaseTariff {
-  rate_water: number | null;
-  rate_gas: number | null;
-  rate_electricity_day: number | null;
-  rate_electricity_night: number | null;
-  rate_electricity_single: number | null;
-  fixed_internet: number | null;
-  fixed_maintenance: number | null;
-  fixed_gas_delivery: number | null;
+interface DatabaseTariff extends TariffRates {
+  start_date: string;
 }
 
-interface DatabaseReading {
+interface DatabaseReading extends ReadingValues {
   date: string;
-  water: number;
-  gas: number;
-  electricity_day: number | null;
-  electricity_night: number | null;
-  electricity_single: number | null;
-  /** UA: Поля заміни лічильника (з таблиці readings). EN: Meter replacement fields. */
-  water_baseline?: number | null;
-  water_old_final?: number | null;
-  gas_baseline?: number | null;
-  gas_old_final?: number | null;
-  electricity_baseline_single?: number | null;
-  electricity_baseline_day?: number | null;
-  electricity_baseline_night?: number | null;
-  electricity_old_final_single?: number | null;
-  electricity_old_final_day?: number | null;
-  electricity_old_final_night?: number | null;
 }
 
 interface DatabaseProperty {
@@ -97,13 +80,13 @@ const accumulateReadingCosts = (
 const processOneReading = (
   reading: DatabaseReading,
   prev: DatabaseReading,
-  tariff: DatabaseTariff,
+  tariff: TariffRates | null,
   propName: string,
   monthlyStats: Map<string, CategoryBreakdown & { total: number }>,
   propertyCostsByMonth: Map<string, PropertyCost[]>,
 ): string => {
   const logicalKey = getLogicalMonthKey(new Date(reading.date));
-  const costs = calculateCosts(reading, prev, tariff);
+  const costs = readingCosts(reading, prev, tariff);
   accumulateReadingCosts(logicalKey, costs, propName, monthlyStats, propertyCostsByMonth);
   return logicalKey;
 };
@@ -127,8 +110,7 @@ const processPropertyReadings = (
   propertyCostsByMonth: Map<string, PropertyCost[]>,
 ): { latestReadingLogicalKey: string; latestDataKey: string } => {
   const sorted = [...(prop.readings || [])].sort((a, b) => a.date.localeCompare(b.date));
-  const tariff = prop.tariffs?.[0];
-  if (!tariff) return { latestReadingLogicalKey: '', latestDataKey: '' };
+  if (!prop.tariffs?.length) return { latestReadingLogicalKey: '', latestDataKey: '' };
 
   let latestReadingLogicalKey = '';
   let latestDataKey = '';
@@ -136,10 +118,11 @@ const processPropertyReadings = (
   for (let index = 1; index < sorted.length; index++) {
     const reading = sorted[index];
     const prev = sorted[index - 1];
+    // UA: Тариф, що діяв на дату показника. EN: The tariff in force on the reading date.
     const logicalKey = processOneReading(
       reading,
       prev,
-      tariff,
+      tariffForDate(prop.tariffs, reading.date),
       prop.name,
       monthlyStats,
       propertyCostsByMonth,
@@ -159,7 +142,7 @@ interface AggregateResult {
 }
 
 /** UA: Агрегує витрати по всіх об'єктах користувача та рахує "незакриті" показання. EN: Aggregates costs across all user properties and counts pending readings. */
-const aggregateAllProperties = (
+export const aggregateAllProperties = (
   typedProperties: DatabaseProperty[],
   currentDay: number,
   currentLogicalKey: string,
@@ -206,102 +189,6 @@ const buildSixMonthTrend = (
     });
   }
   return trend;
-};
-
-// --- Cost calculation / Розрахунок витрат ---
-
-/** UA: Ефективна різниця для одного лічильника при заміні (baseline/old_final). EN: Effective diff for one meter when replacement fields set. */
-const effectiveDiff = (
-  current: number | null,
-  prev: number | null,
-  baseline: number | null | undefined,
-  oldFinal: number | null | undefined,
-): number => {
-  if (current === null) return 0;
-  const prevVal = prev ?? 0;
-  if (oldFinal != null) {
-    return Math.max(0, oldFinal - prevVal) + Math.max(0, current - (baseline ?? 0));
-  }
-  const effectivePrev = baseline != null ? baseline : prevVal;
-  return Math.max(0, current - effectivePrev);
-};
-
-/** UA: Різниця для одного ресурсу (вода/газ) з підтримкою заміни. EN: Diff for one resource (water/gas) with replacement support. */
-const resourceDiff = (
-  currentVal: number,
-  prevVal: number,
-  baseline: number | null | undefined,
-  oldFinal: number | null | undefined,
-): number =>
-  baseline != null || oldFinal != null
-    ? effectiveDiff(currentVal, prevVal, baseline ?? null, oldFinal ?? null)
-    : Math.max(0, currentVal - prevVal);
-
-/** UA: Вартість електрики (single або day/night) з підтримкою заміни. EN: Electricity cost with replacement support. */
-const electricityCost = (
-  current: DatabaseReading,
-  prev: DatabaseReading,
-  rateDay: number,
-  rateNight: number,
-): number => {
-  const cd = current.electricity_day;
-  const cn = current.electricity_night;
-  const pd = prev.electricity_day;
-  const pn = prev.electricity_night;
-  if (cd != null && cn != null && pd != null && pn != null) {
-    const dayDiff = resourceDiff(
-      cd,
-      pd,
-      current.electricity_baseline_day,
-      current.electricity_old_final_day,
-    );
-    const nightDiff = resourceDiff(
-      cn,
-      pn,
-      current.electricity_baseline_night,
-      current.electricity_old_final_night,
-    );
-    return dayDiff * rateDay + nightDiff * rateNight;
-  }
-  const cs = current.electricity_single;
-  const ps = prev.electricity_single;
-  if (cs != null && ps != null) {
-    const singleDiff = resourceDiff(
-      cs,
-      ps,
-      current.electricity_baseline_single,
-      current.electricity_old_final_single,
-    );
-    return singleDiff * rateDay;
-  }
-  return 0;
-};
-
-/** UA: Рахує витрати між двома показаннями за тарифом (вода, газ, світло single/day-night, фікс); враховує заміну лічильника. EN: Calculates costs between two readings using tariff; supports meter replacement. */
-const calculateCosts = (current: DatabaseReading, prev: DatabaseReading, t: DatabaseTariff) => {
-  const waterDiff = resourceDiff(
-    current.water,
-    prev.water,
-    current.water_baseline,
-    current.water_old_final,
-  );
-  const gasDiff = resourceDiff(current.gas, prev.gas, current.gas_baseline, current.gas_old_final);
-  const rateDay = Number(t.rate_electricity_day) || Number(t.rate_electricity_single) || 0;
-  const rateNight = Number(t.rate_electricity_night) || 0;
-  const electricity = electricityCost(current, prev, rateDay, rateNight);
-  const fixed =
-    (Number(t.fixed_internet) || 0) +
-    (Number(t.fixed_maintenance) || 0) +
-    (Number(t.fixed_gas_delivery) || 0);
-  const water = waterDiff * (Number(t.rate_water) || 0);
-  const gas = gasDiff * (Number(t.rate_gas) || 0);
-  return {
-    water,
-    gas,
-    electricity,
-    fixed,
-    total: water + gas + electricity + fixed,
-  };
 };
 
 // --- Public API / Публічний API ---

@@ -7,7 +7,8 @@
   "license": "ISC",
   "scripts": {
     "dev": "ts-node-dev --transpile-only src/main.ts",
-    "build": "tsc",
+    "build": "tsc -p tsconfig.build.json",
+    "test": "vitest run",
     "lint": "pnpm -w exec biome check .",
     "start": "node dist/main.js",
     "db:generate": "drizzle-kit generate",
@@ -39,6 +40,7 @@
     "@workspace/typescript-config": "workspace:*",
     "drizzle-kit": "^0.31.11",
     "ts-node": "10.9.2",
-    "typescript": "5.9.2"
+    "typescript": "5.9.2",
+    "vitest": "^3.2.7"
   }
 }

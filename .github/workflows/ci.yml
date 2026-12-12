@@ -12,7 +12,7 @@ concurrency:
 
 jobs:
   checks:
-    name: Lint & typecheck
+    name: Lint, typecheck & tests
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -32,6 +32,10 @@ jobs:
       - name: Typecheck server
         working-directory: apps/server
         run: pnpm exec tsc --noEmit
+
+      - name: Server tests
+        working-directory: apps/server
+        run: pnpm test
 
       - name: Typecheck web
         working-directory: apps/web
