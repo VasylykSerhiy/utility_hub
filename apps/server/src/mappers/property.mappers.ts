@@ -1,6 +1,11 @@
 import type { MonthSchema } from '@workspace/utils';
 
-import { type MeterValues, readingConsumption, readingCosts } from '../calculations/reading-cost';
+import {
+  type CostBreakdown,
+  type MeterValues,
+  readingConsumption,
+  readingCosts,
+} from '../calculations/reading-cost';
 
 // --- DB row types (snake_case from database) ---
 // Типи рядків БД (snake_case з бази даних)
@@ -402,6 +407,8 @@ export const mapReadingToFrontend = (
   reading: ReadingDbRow,
   tariff: TariffDbRow | null = null,
   propertyElectricityType: 'single' | 'double' | null = null,
+  /** Money from the services model; without it the old calculation is used. */
+  costs: CostBreakdown | null = null,
 ): ReadingFrontend => {
   // --- ЛОГІКА АВТОВИЗНАЧЕННЯ ТИПУ ---
   // Ми використовуємо тип з Property як дефолтний.
@@ -416,7 +423,13 @@ export const mapReadingToFrontend = (
   const actualType = resolveElectricityType(reading, propertyElectricityType);
   const prev = previousMeterValues(reading);
   const diff = readingConsumption(reading, prev);
-  const total = readingCosts(reading, prev, tariff).total;
+  const oldTotal = readingCosts(reading, prev, tariff).total;
+  if (costs && costs.total !== oldTotal) {
+    console.warn(
+      `[services] reading ${reading.id}: services model ${costs.total}, old model ${oldTotal}`,
+    );
+  }
+  const total = costs ? costs.total : oldTotal;
   const replacement = buildReplacementFromReading(reading);
 
   return {

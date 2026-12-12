@@ -51,6 +51,10 @@ Request flow: `routes/*.routes.ts` → `middlewares` (`authMiddleware.requireAut
 | `services/audit.service.ts` | `insertAuditLog`, `AUDIT_ACTIONS`. Log changes to a property. |
 | `services/tariff.service.ts` | `findTariffForDate`, `getLatestTariffRow`. |
 | `calculations/reading-cost.ts` | **The only place that turns readings + tariff into money**: `meterConsumption`, `readingConsumption`, `readingCosts` (breakdown + total), `tariffForDate`. Used by the property mapper and the dashboard. Change money logic here and in `*.test.ts` next to it. |
+| `calculations/service-cost.ts` | New model (meters → services → prices from a date): `propertyServiceCosts` (tiers, day/night, seasonal, per resident/m², discounts), `legacyBreakdown` (old API shape). Replaces `reading-cost.ts` once the server reads the new tables. |
+| `calculations/legacy-to-services.ts` | `convertProperty` (old columns + `tariffs` → new tables), `reconcileProperty` / `compareWithLegacy` (to-the-kopeck check). |
+| `services/service-model.service.ts` | `loadPropertyServiceModel`; `getCostsByReading(propertyIds)` (money per reading from the new tables, used by the property page, months list, metrics and dashboard); `syncPropertyServiceModel(tx, propertyId)`: **call it in the same transaction after any change to readings, tariffs or electricity type**, until the UI edits services itself. |
+| `db/migrate-services.ts` | One-off data move to the new tables: dry run by default, `--apply`, `--rebuild`; rolls back on any difference. |
 | `utils/http-errors.ts` | `badRequest`, `unauthorized`, `forbidden`, `notFound`, `conflict`, `serverError`, `assertFound`. Throw these and do not build error responses by hand. |
 | `utils/` | `getUserId(req)`, `parsePagination`, `validateRequest`, `getPgErrorCode`. |
 | `auth.ts` | Better Auth config (Google, email+password, rate limits, cookies). `email.ts`: `sendEmailInBackground` + email templates (Resend). |
