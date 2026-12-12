@@ -74,11 +74,7 @@ const deleteProperty = async (req: Request, res: Response, next: NextFunction) =
 
     if (!id) return res.status(400).json({ message: 'Property ID is required' });
 
-    await propertyService.deleteProperty({
-      userId,
-      propertyId: id,
-      actorEmail: getActorEmail(req),
-    });
+    await propertyService.deleteProperty({ userId, propertyId: id });
 
     res.status(204).send();
   } catch (error) {

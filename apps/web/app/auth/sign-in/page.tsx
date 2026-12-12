@@ -28,7 +28,7 @@ const Page = () => {
         <p className='text-muted-foreground mx-auto text-balance px-8 text-center text-sm'>
           Don't have an account?
           <Link
-            href={Routes.SING_UP}
+            href={Routes.SIGN_UP}
             className='hover:text-primary ml-1 underline underline-offset-4'
           >
             Sign up

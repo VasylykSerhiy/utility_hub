@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # Encrypts the given dumps with the age public key and copies them to Cloudflare R2.
 # Only the public key lives on the server, so these copies can be decrypted only
-# with the private key kept in Bitwarden. Copies older than KEEP_DAYS are removed.
+# with the private key kept in Bitwarden.
+# Old copies are removed by a lifecycle rule on the bucket (delete after 30 days),
+# so the R2 token needs only write access and cannot list or delete backups.
 # Usage: offsite.sh backups/utility_prod-....dump [more dumps]
 set -euo pipefail
 
 cd "$(dirname "$0")"
 umask 077
-
-KEEP_DAYS=30
 
 set -a
 . secrets/r2.env
@@ -33,5 +33,3 @@ for file in "$@"; do
   rm -f "$file.age"
   echo "$(date -u +%FT%TZ) $name uploaded to R2"
 done
-
-rclone delete "r2:$R2_BUCKET" --min-age "${KEEP_DAYS}d"

@@ -290,15 +290,7 @@ const updateProperty = async ({
   return { success: true };
 };
 
-const deleteProperty = async ({
-  userId,
-  propertyId,
-  actorEmail,
-}: {
-  userId: string;
-  propertyId: string;
-  actorEmail?: string;
-}) => {
+const deleteProperty = async ({ userId, propertyId }: { userId: string; propertyId: string }) => {
   await ensureOwner(userId, propertyId);
 
   const [deleted] = await db
@@ -310,14 +302,8 @@ const deleteProperty = async ({
     notFound('Property not found or access denied');
   }
 
-  await insertAuditLog({
-    userId,
-    propertyId,
-    action: AUDIT_ACTIONS.PROPERTY_DELETE,
-    entityType: 'property',
-    entityId: propertyId,
-    actorEmail,
-  });
+  // No audit entry: the log belongs to the property and is deleted with it
+  // (ON DELETE CASCADE), so an entry for the deletion has nowhere to live.
   return { success: true };
 };
 
