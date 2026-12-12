@@ -13,6 +13,16 @@ export const AUDIT_ACTIONS = {
   MEMBER_ADD: 'member.add',
   MEMBER_REMOVE: 'member.remove',
   MEMBER_ROLE_CHANGE: 'member.role_change',
+  METER_CREATE: 'meter.create',
+  METER_UPDATE: 'meter.update',
+  METER_ARCHIVE: 'meter.archive',
+  SERVICE_CREATE: 'service.create',
+  SERVICE_UPDATE: 'service.update',
+  SERVICE_ARCHIVE: 'service.archive',
+  PRICES_SET: 'prices.set',
+  PRICE_UPDATE: 'price.update',
+  PRICE_DELETE: 'price.delete',
+  PROPERTY_UNITS: 'property.units',
 } as const;
 
 export type AuditAction = (typeof AUDIT_ACTIONS)[keyof typeof AUDIT_ACTIONS];

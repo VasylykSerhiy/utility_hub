@@ -54,6 +54,8 @@ Request flow: `routes/*.routes.ts` → `middlewares` (`authMiddleware.requireAut
 | `calculations/service-cost.ts` | New model (meters → services → prices from a date): `propertyServiceCosts` (tiers, day/night, seasonal, per resident/m², discounts), `legacyBreakdown` (old API shape). Replaces `reading-cost.ts` once the server reads the new tables. |
 | `calculations/legacy-to-services.ts` | `convertProperty` (old columns + `tariffs` → new tables), `reconcileProperty` / `compareWithLegacy` (to-the-kopeck check). |
 | `services/service-model.service.ts` | `loadPropertyServiceModel`; `getCostsByReading(propertyIds)` (money per reading from the new tables, used by the property page, months list, metrics and dashboard); `syncPropertyServiceModel(tx, propertyId)`: **call it in the same transaction after any change to readings, tariffs or electricity type**, until the UI edits services itself. |
+| `services/property-services.service.ts` | Meters, services, prices, residents/area of a property: read (any member) and change (owner/admin), with audit log. Routes `/:id/services`, `/:id/meters`, `/:id/prices`, `/:id/units`; schemas in `@workspace/utils/schemas/services`, types in `@workspace/types` (`IPropertyServices`). |
+| `integration/*.int.test.ts` | Tests on a real PostgreSQL (`TEST_DATABASE_URL`; skipped without it, CI provides one). Access rights: owner / admin / viewer / stranger. |
 | `db/migrate-services.ts` | One-off data move to the new tables: dry run by default, `--apply`, `--rebuild`; rolls back on any difference. |
 | `utils/http-errors.ts` | `badRequest`, `unauthorized`, `forbidden`, `notFound`, `conflict`, `serverError`, `assertFound`. Throw these and do not build error responses by hand. |
 | `utils/` | `getUserId(req)`, `parsePagination`, `validateRequest`, `getPgErrorCode`. |
@@ -76,7 +78,8 @@ pnpm dev                                  # API :8080 + web :3000
 pnpm check                                # Biome format + lint with fixes
 pnpm --filter web typecheck
 pnpm --filter server build                # tsc (tsconfig.build.json, without tests)
-pnpm --filter server test                 # Vitest: src/**/*.test.ts
+pnpm --filter server test                 # Vitest: src/**/*.test.ts (integration tests need TEST_DATABASE_URL)
+docker compose -f deploy/local/docker-compose.yml up -d --wait   # local PostgreSQL on 127.0.0.1:5433
 pnpm --filter server db:generate          # migration from schema.ts changes
 pnpm --filter server db:migrate           # needs DATABASE_URL in the environment
 ```

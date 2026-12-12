@@ -5,9 +5,19 @@ import {
   updateMemberRoleSchema,
   updatePropertySchema,
 } from '@workspace/utils/schemas/property';
+import {
+  meterCreateSchema,
+  meterUpdateSchema,
+  pricesFromDateSchema,
+  priceUpdateSchema,
+  propertyUnitsSchema,
+  serviceCreateSchema,
+  serviceUpdateSchema,
+} from '@workspace/utils/schemas/services';
 import { Router } from 'express';
 
 import { propertyController } from '../controllers';
+import propertyServicesController from '../controllers/property-services.controller';
 import { authMiddleware } from '../middlewares';
 import { validateRequest } from '../utils/validation.util';
 
@@ -93,5 +103,44 @@ propertyRouter.delete(
   authMiddleware.requireAuth,
   propertyController.removePropertyMember,
 );
+
+// --- Meters, services, prices (own services, stage 2) ---
+const auth = authMiddleware.requireAuth;
+const ps = propertyServicesController;
+
+propertyRouter.get('/:id/services', auth, ps.getServices);
+propertyRouter.patch('/:id/units', auth, validateRequest(propertyUnitsSchema), ps.updateUnits);
+
+propertyRouter.post('/:id/meters', auth, validateRequest(meterCreateSchema), ps.createMeter);
+propertyRouter.patch(
+  '/:id/meters/:meterId',
+  auth,
+  validateRequest(meterUpdateSchema),
+  ps.updateMeter,
+);
+propertyRouter.delete('/:id/meters/:meterId', auth, ps.archiveMeter);
+
+propertyRouter.post('/:id/services', auth, validateRequest(serviceCreateSchema), ps.createService);
+propertyRouter.patch(
+  '/:id/services/:serviceId',
+  auth,
+  validateRequest(serviceUpdateSchema),
+  ps.updateService,
+);
+propertyRouter.delete('/:id/services/:serviceId', auth, ps.archiveService);
+
+propertyRouter.post(
+  '/:id/prices',
+  auth,
+  validateRequest(pricesFromDateSchema),
+  ps.setPricesFromDate,
+);
+propertyRouter.patch(
+  '/:id/prices/:priceId',
+  auth,
+  validateRequest(priceUpdateSchema),
+  ps.updatePrice,
+);
+propertyRouter.delete('/:id/prices/:priceId', auth, ps.deletePrice);
 
 export default propertyRouter;

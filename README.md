@@ -92,9 +92,17 @@ utility_hub/
 
 ```bash
 pnpm install
+docker compose -f deploy/local/docker-compose.yml up -d --wait   # локальна база на 127.0.0.1:5433
 # apps/server/.env.local і apps/web/.env.development.local — за шаблонами .env.example
+pnpm --filter server db:migrate   # з DATABASE_URL у середовищі, або: cd apps/server; pnpm exec ts-node src/db/migrate.ts
 pnpm dev                  # API :8080 + сайт :3000
 ```
+
+Локальні значення: `DATABASE_URL=postgres://utility:local@127.0.0.1:5433/utility_local`, `BETTER_AUTH_URL=http://localhost:8080`, `ALLOWED_ORIGINS=http://localhost:3000`, `AUTH_COOKIE_PREFIX=utility-hub-local`, `AUTH_COOKIE_DOMAIN=` (порожньо), у сайті `NEXT_PUBLIC_APP_ENV=local`. `BETTER_AUTH_SECRET` — будь-який випадковий рядок, свій для кожного комп'ютера. Google і Resend локально не потрібні: вхід за email і паролем працює без них.
+
+**На базі staging замість локальної:** `.\deploy\dev-api-staging-db.ps1` запускає API через SSH-тунель до `utility_dev` (пароль читається з сервера і ніде не зберігається), сайт окремо — `cd apps/web; pnpm dev`. Усе, що ви робите локально, змінює дані staging.
+
+Зупинити базу: `docker compose -f deploy/local/docker-compose.yml down` (дані лишаються; `down -v` — видалити й дані).
 
 ---
 

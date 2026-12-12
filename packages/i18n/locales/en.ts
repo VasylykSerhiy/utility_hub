@@ -64,6 +64,16 @@ const en = {
   'AUDIT.ACTION.member.add': 'Invited member',
   'AUDIT.ACTION.member.remove': 'Removed member',
   'AUDIT.ACTION.member.role_change': 'Changed member role',
+  'AUDIT.ACTION.meter.create': 'Meter added',
+  'AUDIT.ACTION.meter.update': 'Meter changed',
+  'AUDIT.ACTION.meter.archive': 'Meter removed',
+  'AUDIT.ACTION.service.create': 'Service added',
+  'AUDIT.ACTION.service.update': 'Service changed',
+  'AUDIT.ACTION.service.archive': 'Service removed',
+  'AUDIT.ACTION.prices.set': 'New prices from a date',
+  'AUDIT.ACTION.price.update': 'Price changed',
+  'AUDIT.ACTION.price.delete': 'Price deleted',
+  'AUDIT.ACTION.property.units': 'Residents or area changed',
   'AUDIT.ACTION_UNKNOWN': 'Action',
 
   //MODALS

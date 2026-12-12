@@ -64,6 +64,16 @@ const uk = {
   'AUDIT.ACTION.member.add': 'Запрошено учасника',
   'AUDIT.ACTION.member.remove': 'Видалено учасника',
   'AUDIT.ACTION.member.role_change': 'Змінено роль учасника',
+  'AUDIT.ACTION.meter.create': 'Додано лічильник',
+  'AUDIT.ACTION.meter.update': 'Змінено лічильник',
+  'AUDIT.ACTION.meter.archive': 'Лічильник прибрано',
+  'AUDIT.ACTION.service.create': 'Додано послугу',
+  'AUDIT.ACTION.service.update': 'Змінено послугу',
+  'AUDIT.ACTION.service.archive': 'Послугу прибрано',
+  'AUDIT.ACTION.prices.set': 'Нові ціни з дати',
+  'AUDIT.ACTION.price.update': 'Змінено ціну',
+  'AUDIT.ACTION.price.delete': 'Видалено ціну',
+  'AUDIT.ACTION.property.units': 'Змінено мешканців або площу',
   'AUDIT.ACTION_UNKNOWN': 'Дія',
 
   //MODALS

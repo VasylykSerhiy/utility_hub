@@ -1,0 +1,27 @@
+# Local PostgreSQL for `pnpm dev`. Only reachable from this computer (127.0.0.1:5433).
+#   docker compose -f deploy/local/docker-compose.yml up -d     start
+#   docker compose -f deploy/local/docker-compose.yml down      stop (data stays in the volume)
+#   ... down -v                                                  stop and delete all local data
+# The password is a local-only default, not a secret: the port is never published beyond this machine.
+name: utility-hub-local
+
+services:
+  postgres:
+    image: postgres:17-alpine
+    container_name: utility_local_postgres
+    environment:
+      POSTGRES_USER: utility
+      POSTGRES_PASSWORD: local
+      POSTGRES_DB: utility_local
+    ports:
+      - '127.0.0.1:5433:5432'
+    volumes:
+      - utility_local_pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ['CMD-SHELL', 'pg_isready -U utility -d utility_local']
+      interval: 2s
+      timeout: 3s
+      retries: 30
+
+volumes:
+  utility_local_pgdata:
