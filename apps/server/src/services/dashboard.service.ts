@@ -8,6 +8,7 @@ import { format, getDate, startOfMonth, subMonths } from 'date-fns';
 import { and, asc, eq, gte, inArray } from 'drizzle-orm';
 
 import {
+  type CostBreakdown,
   type ReadingValues,
   readingCosts,
   type TariffRates,
@@ -15,6 +16,7 @@ import {
 } from '../calculations/reading-cost';
 import { db } from '../db';
 import { properties, propertyMembers, readings, tariffs } from '../db/schema';
+import { getCostsByReading } from './service-model.service';
 
 // --- Database Interfaces / Інтерфейси даних з БД ---
 interface DatabaseTariff extends TariffRates {
@@ -22,6 +24,7 @@ interface DatabaseTariff extends TariffRates {
 }
 
 interface DatabaseReading extends ReadingValues {
+  id?: string;
   date: string;
 }
 
@@ -31,6 +34,8 @@ interface DatabaseProperty {
   electricity_type: 'single' | 'double';
   readings: DatabaseReading[];
   tariffs: DatabaseTariff[];
+  /** Money per reading id from the services model; readings not in it use the old calculation. */
+  costs?: ReadonlyMap<string, CostBreakdown>;
 }
 
 // --- Helpers: dates & defaults / Допоміжні: дати та дефолти ---
@@ -84,9 +89,16 @@ const processOneReading = (
   propName: string,
   monthlyStats: Map<string, CategoryBreakdown & { total: number }>,
   propertyCostsByMonth: Map<string, PropertyCost[]>,
+  modelCosts?: CostBreakdown,
 ): string => {
   const logicalKey = getLogicalMonthKey(new Date(reading.date));
-  const costs = readingCosts(reading, prev, tariff);
+  const oldCosts = readingCosts(reading, prev, tariff);
+  if (modelCosts && modelCosts.total !== oldCosts.total) {
+    console.warn(
+      `[services] dashboard reading ${reading.id}: services model ${modelCosts.total}, old model ${oldCosts.total}`,
+    );
+  }
+  const costs = modelCosts ?? oldCosts;
   accumulateReadingCosts(logicalKey, costs, propName, monthlyStats, propertyCostsByMonth);
   return logicalKey;
 };
@@ -126,6 +138,7 @@ const processPropertyReadings = (
       prop.name,
       monthlyStats,
       propertyCostsByMonth,
+      reading.id ? prop.costs?.get(reading.id) : undefined,
     );
     if (logicalKey > latestReadingLogicalKey) latestReadingLogicalKey = logicalKey;
     if (logicalKey > latestDataKey) latestDataKey = logicalKey;
@@ -240,6 +253,8 @@ export const getDashboardAnalytics = async (userId: string): Promise<FullDashboa
     .where(inArray(tariffs.property_id, allIds))
     .orderBy(asc(tariffs.start_date));
 
+  const modelCosts = await getCostsByReading(allIds);
+
   const typedProperties: DatabaseProperty[] = propertyRows.map(prop => ({
     id: prop.id,
     name: prop.name,
@@ -248,6 +263,7 @@ export const getDashboardAnalytics = async (userId: string): Promise<FullDashboa
       .filter(r => r.property_id === prop.id)
       .map(r => ({ ...r, date: r.date.toISOString(), water: r.water ?? 0, gas: r.gas ?? 0 })),
     tariffs: tariffRows.filter(t => t.property_id === prop.id),
+    costs: modelCosts,
   }));
 
   // UA: Агрегація по всіх об'єктах. EN: Aggregate across all properties.

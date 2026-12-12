@@ -18,6 +18,7 @@ import {
   enrichWithReplacement,
   getPropertyElectricityType,
 } from './reading.service';
+import { getCostsByReading, syncPropertyServiceModel } from './service-model.service';
 import { findTariffForDate, getLatestTariffRow } from './tariff.service';
 
 type PropertyRow = typeof properties.$inferSelect;
@@ -136,8 +137,14 @@ const fetchPropertyWithDetails = async (prop: PropertyRow) => {
 
   const currentTariff = await getLatestTariffRow(prop.id);
 
+  const costs = lastReading ? await getCostsByReading([prop.id]) : null;
   const mappedLastReading = lastReadingEnriched
-    ? mapReadingToFrontend(lastReadingEnriched, historicalTariff, electricityType)
+    ? mapReadingToFrontend(
+        lastReadingEnriched,
+        historicalTariff,
+        electricityType,
+        costs?.get(lastReadingEnriched.id),
+      )
     : createEmptyReading(electricityType, prop.id);
 
   const mappedCurrentTariff = currentTariff ? mapTariffToFrontend(currentTariff) : null;
@@ -235,6 +242,7 @@ const createProperty = async ({
       fixed_maintenance: fixedCosts?.maintenance || 0,
       fixed_gas_delivery: fixedCosts?.gas_delivery || 0,
     });
+    await syncPropertyServiceModel(tx, created.id);
 
     return created;
   });
@@ -278,6 +286,7 @@ const updateProperty = async ({
   if (tariffInput || fixedCosts) {
     await replacePropertyTariff(propertyId, property, tariffInput, fixedCosts);
   }
+  await db.transaction(tx => syncPropertyServiceModel(tx, propertyId));
 
   await insertAuditLog({
     userId,
@@ -324,10 +333,11 @@ const getMetrics = async ({ userId, propertyId }: { userId: string; propertyId: 
     .orderBy(asc(readingsStats.date));
 
   const readingsEnriched = await enrichRowsWithReplacement(readings);
+  const costs = await getCostsByReading([propertyId]);
   return await Promise.all(
     readingsEnriched.map(async r => {
       const tariff = await findTariffForDate(propertyId, r.date);
-      return mapReadingToFrontend(r, tariff, electricityType);
+      return mapReadingToFrontend(r, tariff, electricityType, costs.get(r.id));
     }),
   );
 };

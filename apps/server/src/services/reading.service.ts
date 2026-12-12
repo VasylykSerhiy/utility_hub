@@ -7,6 +7,7 @@ import { mapFormDataToDb, mapReadingToFrontend } from '../mappers/property.mappe
 import { assertFound, notFound, serverError } from '../utils/http-errors';
 import { AUDIT_ACTIONS, insertAuditLog } from './audit.service';
 import { ensureCanAccessProperty, ensureOwner } from './property-access.service';
+import { getCostsByReading, syncPropertyServiceModel } from './service-model.service';
 import { findTariffForDate } from './tariff.service';
 
 /** UA: Колонки заміни лічильника в таблиці readings (view їх не повертає). EN: Replacement columns in readings table (view does not return them). */
@@ -103,10 +104,11 @@ const getMonths = async ({
     .offset((page - 1) * pageSize);
 
   const rowsWithReplacement = await enrichRowsWithReplacement(rows);
+  const costs = await getCostsByReading([propertyId]);
   const resultData = await Promise.all(
     rowsWithReplacement.map(async r => {
       const tariff = await findTariffForDate(propertyId, r.date);
-      return mapReadingToFrontend(r, tariff, electricityType);
+      return mapReadingToFrontend(r, tariff, electricityType, costs.get(r.id));
     }),
   );
 
@@ -135,8 +137,9 @@ const getMonth = async ({ userId, propertyId, monthId }: GetMonthParams) => {
 
   const readingEnriched = await enrichWithReplacement(reading, monthId);
   const tariff = await findTariffForDate(propertyId, readingEnriched.date);
+  const costs = await getCostsByReading([propertyId]);
 
-  return mapReadingToFrontend(readingEnriched, tariff, electricityType);
+  return mapReadingToFrontend(readingEnriched, tariff, electricityType, costs.get(monthId));
 };
 
 const createMonth = async ({
@@ -156,24 +159,28 @@ const createMonth = async ({
   if (!electricityType) notFound('Property not found');
 
   const insertPayload = mapFormDataToDb(data, propertyId);
-  const [newReading] = await db
-    .insert(readings)
-    .values({
-      ...insertPayload,
-      property_id: propertyId,
-      date: new Date(data.date),
-      water: data.meters.water ?? 0,
-      gas: data.meters.gas ?? 0,
-      ...(data.meters.electricity?.type === 'single'
-        ? {
-            electricity_single: data.meters.electricity.single,
-          }
-        : {
-            electricity_day: data.meters.electricity?.day ?? 0,
-            electricity_night: data.meters.electricity?.night ?? 0,
-          }),
-    })
-    .returning();
+  const newReading = await db.transaction(async tx => {
+    const [inserted] = await tx
+      .insert(readings)
+      .values({
+        ...insertPayload,
+        property_id: propertyId,
+        date: new Date(data.date),
+        water: data.meters.water ?? 0,
+        gas: data.meters.gas ?? 0,
+        ...(data.meters.electricity?.type === 'single'
+          ? {
+              electricity_single: data.meters.electricity.single,
+            }
+          : {
+              electricity_day: data.meters.electricity?.day ?? 0,
+              electricity_night: data.meters.electricity?.night ?? 0,
+            }),
+      })
+      .returning();
+    if (inserted) await syncPropertyServiceModel(tx, propertyId);
+    return inserted;
+  });
 
   if (!newReading) serverError('Failed to create month');
 
@@ -192,7 +199,8 @@ const createMonth = async ({
     details: { date: data.date },
     actorEmail,
   });
-  return mapReadingToFrontend(rowToMap, tariff, electricityType);
+  const costs = await getCostsByReading([propertyId]);
+  return mapReadingToFrontend(rowToMap, tariff, electricityType, costs.get(newReading.id));
 };
 
 const editMonth = async ({
@@ -213,13 +221,16 @@ const editMonth = async ({
   const { date, ...updatePayload } = mapFormDataToDb(data);
 
   if (date !== undefined || Object.keys(updatePayload).length > 0) {
-    await db
-      .update(readings)
-      .set({
-        ...updatePayload,
-        ...(date !== undefined && { date: new Date(date) }),
-      })
-      .where(and(eq(readings.id, monthId), eq(readings.property_id, propertyId)));
+    await db.transaction(async tx => {
+      await tx
+        .update(readings)
+        .set({
+          ...updatePayload,
+          ...(date !== undefined && { date: new Date(date) }),
+        })
+        .where(and(eq(readings.id, monthId), eq(readings.property_id, propertyId)));
+      await syncPropertyServiceModel(tx, propertyId);
+    });
   }
 
   const readingWithStats = await getReadingStats(monthId, propertyId);
@@ -239,7 +250,8 @@ const editMonth = async ({
     entityId: monthId,
     actorEmail,
   });
-  return mapReadingToFrontend(readingEnriched, tariff, electricityType);
+  const costs = await getCostsByReading([propertyId]);
+  return mapReadingToFrontend(readingEnriched, tariff, electricityType, costs.get(monthId));
 };
 
 const deleteMonth = async ({
@@ -255,10 +267,14 @@ const deleteMonth = async ({
 }) => {
   await ensureOwner(userId, propertyId);
 
-  const [deleted] = await db
-    .delete(readings)
-    .where(and(eq(readings.id, monthId), eq(readings.property_id, propertyId)))
-    .returning({ id: readings.id });
+  const deleted = await db.transaction(async tx => {
+    const [row] = await tx
+      .delete(readings)
+      .where(and(eq(readings.id, monthId), eq(readings.property_id, propertyId)))
+      .returning({ id: readings.id });
+    if (row) await syncPropertyServiceModel(tx, propertyId);
+    return row;
+  });
 
   if (!deleted) {
     notFound('Month not found or access denied');

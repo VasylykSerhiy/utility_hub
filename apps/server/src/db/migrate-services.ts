@@ -12,30 +12,22 @@
  */
 
 import { randomUUID } from 'node:crypto';
-import { asc, count, eq } from 'drizzle-orm';
+import { count } from 'drizzle-orm';
 
 import {
-  type ConvertedProperty,
   compareWithLegacy,
   convertProperty,
-  type LegacyReading,
-  type LegacyTariff,
   type Mismatch,
   reconcileProperty,
 } from '../calculations/legacy-to-services';
 import { propertyServiceCosts } from '../calculations/service-cost';
-import { loadPropertyServiceModel } from '../services/service-model.service';
-import { db, pool } from './index';
 import {
-  meters,
-  properties,
-  readings,
-  readingValues,
-  servicePriceRates,
-  servicePrices,
-  services,
-  tariffs,
-} from './schema';
+  insertConvertedProperty,
+  loadLegacyProperty,
+  loadPropertyServiceModel,
+} from '../services/service-model.service';
+import { db, pool } from './index';
+import { meters, properties, services } from './schema';
 
 const apply = process.argv.includes('--apply');
 const rebuild = process.argv.includes('--rebuild');
@@ -65,68 +57,24 @@ async function clearNewTables(tx: Tx) {
   await tx.delete(meters);
 }
 
-async function insertConverted(tx: Tx, propertyId: string, converted: ConvertedProperty) {
-  if (converted.meters.length) {
-    await tx.insert(meters).values(converted.meters.map(m => ({ ...m, property_id: propertyId })));
-  }
-  for (const s of converted.services) {
-    await tx.insert(services).values({
-      id: s.id,
-      property_id: propertyId,
-      kind: s.kind,
-      name: s.name,
-      billing: s.billing,
-      meter_id: s.meter_id,
-      sort_order: s.sort_order,
-    });
-    for (const p of s.prices) {
-      const priceId = randomUUID();
-      await tx.insert(servicePrices).values({
-        id: priceId,
-        service_id: s.id,
-        valid_from: p.valid_from,
-        fixed_amount: p.fixed_amount,
-      });
-      if (p.rates.length) {
-        await tx.insert(servicePriceRates).values(p.rates.map(r => ({ ...r, price_id: priceId })));
-      }
-      stats.prices++;
-    }
-  }
-  const valueRows = [...converted.values.entries()].flatMap(([readingId, list]) =>
-    list.map(v => ({ ...v, reading_id: readingId })),
-  );
-  for (let i = 0; i < valueRows.length; i += 500) {
-    await tx.insert(readingValues).values(valueRows.slice(i, i + 500));
-  }
-  stats.values += valueRows.length;
-}
-
 async function migrateProperty(
   tx: Tx,
   property: { id: string; electricity_type: 'single' | 'double' },
 ) {
-  const readingRows = (await tx
-    .select()
-    .from(readings)
-    .where(eq(readings.property_id, property.id))
-    .orderBy(asc(readings.date))) as LegacyReading[];
-  const tariffRows = (await tx
-    .select()
-    .from(tariffs)
-    .where(eq(tariffs.property_id, property.id))
-    .orderBy(asc(tariffs.start_date))) as LegacyTariff[];
+  const { readings: readingRows, tariffs: tariffRows } = await loadLegacyProperty(tx, property.id);
 
   const converted = convertProperty(property, readingRows, tariffRows, randomUUID);
   const note = (stage: PropertyMismatch['stage']) => (m: Mismatch) =>
     mismatches.push({ ...m, property_id: property.id, stage });
   reconcileProperty(readingRows, tariffRows, converted).forEach(note('convert'));
 
-  await insertConverted(tx, property.id, converted);
+  const written = await insertConvertedProperty(tx, property.id, converted);
+  stats.prices += written.prices;
+  stats.values += written.values;
 
   // Check again from what is now stored, so numeric rounding in the database is covered.
   const stored = await loadPropertyServiceModel(tx, property.id);
-  const fresh = propertyServiceCosts(stored.readings, stored.services);
+  const fresh = propertyServiceCosts(stored.readings, stored.services, stored.units);
   compareWithLegacy(readingRows, tariffRows, fresh, stored.services).forEach(note('stored'));
 
   stats.properties++;
