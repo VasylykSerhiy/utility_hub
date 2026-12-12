@@ -192,7 +192,7 @@ restrict,command="/шлях/до/deploy.sh" ssh-ed25519 AAAA... github-deploy
 | Скрипт | Що робить |
 |---|---|
 | `backup.sh` | Дамп кожної бази. Кожен дамп перевіряється пробним відновленням. Локальні копії зберігаються 14 днів |
-| `offsite.sh` | Шифрує дампи ключем [age](https://github.com/FiloSottile/age) і копіює їх через [rclone](https://rclone.org) у S3-сумісне сховище. Там копії зберігаються 30 днів |
+| `offsite.sh` | Шифрує дампи ключем [age](https://github.com/FiloSottile/age) і копіює їх через [rclone](https://rclone.org) у S3-сумісне сховище. Старі копії видаляє правило життєвого циклу бакета (lifecycle rule «видаляти через 30 днів»), тому ключу сховища достатньо права на запис |
 | `disk-check.sh` | Сповіщає, якщо диск заповнений на ≥ 85% |
 
 **Що покласти в `deploy/postgres/secrets/` на сервері:**
