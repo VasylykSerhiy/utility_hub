@@ -29,7 +29,7 @@ export const auth = betterAuth({
     enabled: true,
     password: {
       hash: hashPassword,
-      // Accounts imported from Supabase keep their bcrypt hashes.
+      // Accounts imported from Supabase (2026-12) keep their bcrypt hashes until the next password change.
       verify: ({ hash, password }) =>
         hash.startsWith('$2') ? bcrypt.compare(password, hash) : verifyPassword({ hash, password }),
     },

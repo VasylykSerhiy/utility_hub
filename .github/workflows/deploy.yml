@@ -31,19 +31,13 @@ jobs:
         if: matrix.app == 'web'
         env:
           API_BASE_URL: ${{ github.ref_name == 'main' && secrets.NEXT_PUBLIC_API_BASE_URL || secrets.DEV_NEXT_PUBLIC_API_BASE_URL }}
-          SUPABASE_URL: ${{ secrets.NEXT_PUBLIC_SUPABASE_URL }}
-          SUPABASE_ANON_KEY: ${{ secrets.NEXT_PUBLIC_SUPABASE_ANON_KEY }}
         run: |
-          missing=0
-          for name in API_BASE_URL SUPABASE_URL SUPABASE_ANON_KEY; do
-            if [ -z "${!name}" ]; then
-              echo "::error::Build env $name is empty, check repository secrets"
-              missing=1
-            fi
-          done
-          [ "$missing" -eq 0 ]
-          printf 'NEXT_PUBLIC_API_BASE_URL=%s\nNEXT_PUBLIC_SUPABASE_URL=%s\nNEXT_PUBLIC_SUPABASE_ANON_KEY=%s\nNEXT_PUBLIC_APP_ENV=%s\n' \
-            "$API_BASE_URL" "$SUPABASE_URL" "$SUPABASE_ANON_KEY" "$TARGET" > apps/web/.env.production.local
+          if [ -z "$API_BASE_URL" ]; then
+            echo "::error::Build env API_BASE_URL is empty, check repository secrets"
+            exit 1
+          fi
+          printf 'NEXT_PUBLIC_API_BASE_URL=%s\nNEXT_PUBLIC_APP_ENV=%s\n' \
+            "$API_BASE_URL" "$TARGET" > apps/web/.env.production.local
 
       - uses: docker/setup-buildx-action@v3
 

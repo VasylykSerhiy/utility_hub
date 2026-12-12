@@ -16,7 +16,6 @@
     "db:studio": "drizzle-kit studio"
   },
   "dependencies": {
-    "@supabase/supabase-js": "^2.58.0",
     "@types/node": "^20.19.9",
     "@workspace/types": "workspace:*",
     "@workspace/utils": "workspace:*",

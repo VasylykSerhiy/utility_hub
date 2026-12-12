@@ -58,8 +58,6 @@
 | `RESEND_API_KEY` | ні | Відправка листів | Resend → API Keys |
 | `EMAIL_FROM` | якщо є `RESEND_API_KEY` | Відправник з підтвердженого в Resend домену | `Utility Hub <noreply@app.example.com>` |
 
-`SUPABASE_*` застарілі. Вони потрібні лише для одноразового перенесення старих даних, для нового запуску їх не задавайте.
-
 ### 3.2. Сайт — `apps/web`
 
 Шаблон: [`apps/web/.env.example`](../apps/web/.env.example).
